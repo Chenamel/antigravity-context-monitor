@@ -622,6 +622,20 @@ def build_session_view(
         pts, chart_win = slice_and_downsample_turns(turns, labels, chart_range=chart_range, max_points=85)
         view["turns"] = pts
         view["chartWindow"] = chart_win
+        total_n = len(turns)
+        recent_start = max(0, total_n - 10)
+        view["recentTurns"] = [
+            {
+                "turnIndex": idx + 1,
+                "step": turns[idx]["step"],
+                "modelLabel": infer_model_spec(turns[idx]["model"], labels)["modelLabel"] if turns[idx]["model"] else "",
+                "input": turns[idx]["input"],
+                "cache": turns[idx]["cache"],
+                "output": turns[idx]["output"],
+                "totalContext": turns[idx]["totalContext"],
+            }
+            for idx in range(total_n - 1, recent_start - 1, -1)
+        ]
         q_raw = quotas.get(model_id) or quotas.get(model_id.lower())
         if q_raw:
             view["quota"] = {
@@ -632,8 +646,11 @@ def build_session_view(
             view["quota"] = None
         if transcript_path is not None:
             try:
-                view["transcriptUri"] = transcript_path.resolve().as_uri()
+                resolved_p = transcript_path.resolve()
+                view["transcriptPath"] = str(resolved_p)
+                view["transcriptUri"] = resolved_p.as_uri()
             except Exception:
+                view["transcriptPath"] = ""
                 view["transcriptUri"] = ""
 
     return view

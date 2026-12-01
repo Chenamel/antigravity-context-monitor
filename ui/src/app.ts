@@ -3,6 +3,7 @@ import {
   applyDocumentTheme,
   applyHostStyleVariables,
 } from '@modelcontextprotocol/ext-apps';
+import { z } from 'zod';
 import { fmtMsg, MESSAGES, resolveLocale, type Locale, type Messages } from './i18n';
 
 type ChartRange = 'auto' | 'cycle' | '50' | 'all';
@@ -60,6 +61,16 @@ interface ConversationSummary {
   mtime: number;
 }
 
+interface RecentTurnStat {
+  turnIndex: number;
+  step: number;
+  modelLabel: string;
+  input: number;
+  cache: number;
+  output: number;
+  totalContext: number;
+}
+
 interface ActiveStats extends ConversationSummary {
   windowTokens: number;
   stepCount: number;
@@ -74,9 +85,11 @@ interface ActiveStats extends ConversationSummary {
   totalOutputTokens: number;
   orchestrator?: OrchestratorInfo;
   quota?: QuotaInfo | null;
+  transcriptPath?: string;
   transcriptUri?: string;
   breakdown: Breakdown;
   turns: TurnStat[];
+  recentTurns?: RecentTurnStat[];
   chartWindow?: ChartWindow;
 }
 
@@ -107,6 +120,8 @@ let pinnedCid: string | null = null;
 let chartRange: ChartRange = 'auto';
 let autoRefresh = true;
 let switcherOpen = false;
+let logDrawerOpen = false;
+let pathCopied = false;
 let compactSentRecently = false;
 let pollTimer: number | null = null;
 let inFlight = false;
@@ -413,7 +428,7 @@ function renderModelStrip(active: ActiveStats): string {
 
 function buildRenderKey(): string {
   const rev = latestData?.revision || 'none';
-  return `${rev}|${locale}|${pinnedCid ?? ''}|${chartRange}|${autoRefresh}|${switcherOpen}|${compactSentRecently}`;
+  return `${rev}|${locale}|${pinnedCid ?? ''}|${chartRange}|${autoRefresh}|${switcherOpen}|${logDrawerOpen}|${pathCopied}|${compactSentRecently}`;
 }
 
 function updateSyncTooltipOnly(): void {
@@ -589,9 +604,58 @@ function render(force: boolean = false): void {
     .join('');
 
   const openLogHtml =
-    canSendMessage && active.transcriptUri
-      ? `<button id="openLogBtn" class="log-btn" title="${escapeHtml(m.openLogTip)}"><span class="lbl-full">${escapeHtml(m.openLogBtn)} </span>↗</button>`
+    active.transcriptPath || active.transcriptUri
+      ? `<button id="openLogBtn" class="log-btn ${logDrawerOpen ? 'active' : ''}" title="${escapeHtml(m.openLogTip)}"><span class="lbl-full">${escapeHtml(m.openLogBtn)} </span>↗</button>`
       : '';
+
+  const logDrawerHtml = logDrawerOpen
+    ? (() => {
+        const rows = (active.recentTurns || [])
+          .map(
+            (rt) => `
+              <tr>
+                <td class="mono">#${rt.turnIndex}</td>
+                <td class="mono">${fmtK(rt.input)}</td>
+                <td class="mono">${fmtK(rt.cache)}</td>
+                <td class="mono">${fmtK(rt.output)}</td>
+                <td class="mono strong">${fmtK(rt.totalContext)}</td>
+              </tr>`
+          )
+          .join('');
+        return `
+          <section class="panel log-drawer">
+            <div class="log-head">
+              <span class="log-title">${escapeHtml(m.logDrawerTitle)}</span>
+              <div class="log-actions">
+                ${
+                  active.transcriptPath
+                    ? `<button id="copyPathBtn" class="log-mini-btn">${escapeHtml(pathCopied ? m.copiedPath : m.copyPathBtn)}</button>`
+                    : ''
+                }
+                <button id="closeLogBtn" class="log-mini-btn">${escapeHtml(m.closeBtn)}</button>
+              </div>
+            </div>
+            ${
+              active.transcriptPath
+                ? `<div class="log-path mono" title="${escapeHtml(active.transcriptPath)}">${escapeHtml(active.transcriptPath)}</div>`
+                : ''
+            }
+            <table class="log-tbl">
+              <thead>
+                <tr>
+                  <th>${escapeHtml(m.colTurn)}</th>
+                  <th>${escapeHtml(m.colInput)}</th>
+                  <th>${escapeHtml(m.colCache)}</th>
+                  <th>${escapeHtml(m.colOutput)}</th>
+                  <th>${escapeHtml(m.colTotal)}</th>
+                </tr>
+              </thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </section>
+        `;
+      })()
+    : '';
 
   const followLabelHtml =
     pinnedCid === null
@@ -618,6 +682,7 @@ function render(force: boolean = false): void {
       </header>
 
       ${runningBannerHtml}
+      ${logDrawerHtml}
 
       <div class="main-grid">
         <section class="panel active-panel">
@@ -736,18 +801,50 @@ function render(force: boolean = false): void {
   });
 
   document.getElementById('openLogBtn')?.addEventListener('click', async () => {
+    if (logDrawerOpen) {
+      logDrawerOpen = false;
+      render(true);
+      return;
+    }
     const uri = latestData?.active?.transcriptUri;
-    if (!uri) return;
+    if (canSendMessage && uri) {
+      try {
+        const res = await app.request(
+          {
+            method: 'com.google.antigravity/toggle-aux-pane',
+            params: { tabType: 'fileView', uri },
+          } as never,
+          z.looseObject({ isError: z.boolean().optional() }) as never
+        );
+        if (res && !(res as { isError?: boolean }).isError) {
+          return;
+        }
+      } catch {
+        // Fallback to built-in trajectory drawer below
+      }
+    }
+    logDrawerOpen = true;
+    render(true);
+  });
+
+  document.getElementById('closeLogBtn')?.addEventListener('click', () => {
+    logDrawerOpen = false;
+    render(true);
+  });
+
+  document.getElementById('copyPathBtn')?.addEventListener('click', async () => {
+    const p = latestData?.active?.transcriptPath;
+    if (!p) return;
     try {
-      await app.request(
-        {
-          method: 'com.google.antigravity/toggle-aux-pane',
-          params: { tabType: 'fileView', uri },
-        } as never,
-        { parse: (x: unknown) => x } as never
-      );
+      await navigator.clipboard.writeText(p);
+      pathCopied = true;
+      render(true);
+      window.setTimeout(() => {
+        pathCopied = false;
+        render(true);
+      }, 2000);
     } catch {
-      // Surface does not support aux pane file view (-32601)
+      // Clipboard blocked in sandboxed iframe
     }
   });
 

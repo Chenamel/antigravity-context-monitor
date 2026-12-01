@@ -35,6 +35,15 @@ export interface Messages {
   compactSent: string;
   openLogBtn: string;
   openLogTip: string;
+  logDrawerTitle: string;
+  copyPathBtn: string;
+  copiedPath: string;
+  closeBtn: string;
+  colTurn: string;
+  colInput: string;
+  colCache: string;
+  colOutput: string;
+  colTotal: string;
   catSystem: string;
   catTools: string;
   catMessages: string;
@@ -115,6 +124,15 @@ export const MESSAGES: Record<Locale, Messages> = {
     compactSent: '已发送 /compact',
     openLogBtn: '轨迹日志',
     openLogTip: '在侧栏打开原始轨迹日志',
+    logDrawerTitle: '原始轨迹明细',
+    copyPathBtn: '复制路径',
+    copiedPath: '已复制',
+    closeBtn: '收起',
+    colTurn: '轮次',
+    colInput: '新增',
+    colCache: '缓存',
+    colOutput: '输出',
+    colTotal: '合计',
     catSystem: '系统提示',
     catTools: '工具定义',
     catMessages: '对话消息',
@@ -193,6 +211,15 @@ export const MESSAGES: Record<Locale, Messages> = {
     compactSent: 'Sent /compact',
     openLogBtn: 'Log',
     openLogTip: 'Open raw transcript log in side pane',
+    logDrawerTitle: 'Recent Trajectory Log',
+    copyPathBtn: 'Copy path',
+    copiedPath: 'Copied',
+    closeBtn: 'Close',
+    colTurn: 'Turn',
+    colInput: 'In',
+    colCache: 'Cache',
+    colOutput: 'Out',
+    colTotal: 'Total',
     catSystem: 'System Prompt',
     catTools: 'Tool Schemas',
     catMessages: 'Messages',
