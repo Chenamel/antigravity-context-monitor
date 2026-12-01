@@ -41,6 +41,12 @@ const html = `<!DOCTYPE html>
       max-width: 520px;
       margin: 0 auto;
     }
+    .lbl-short { display: none; }
+    .main-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
     .loading, .empty-chart {
       padding: 20px 12px;
       text-align: center;
@@ -562,6 +568,49 @@ const html = `<!DOCTYPE html>
     .mini-fill { height: 100%; background: var(--color-ring-primary, #3b82f6); }
     .mini-fill.tone-warn { background: #d97706; }
     .mini-fill.tone-danger { background: #dc2626; }
+
+    /* Narrow Side Pane (English & Chinese safe) */
+    @media (max-width: 315px) {
+      .cap-label { display: none; }
+      .lbl-full { display: none; }
+      .lbl-short { display: inline; }
+      .chart-legend { display: none; }
+      .mode-pill, .act-btn, .log-btn { padding: 3px 6px; font-size: 11px; }
+    }
+
+    /* Ultra-Narrow Monitoring HUD */
+    @media (max-width: 245px) {
+      body { padding: 6px; font-size: 12px; }
+      .shell { gap: 7px; }
+      .panel { padding: 8px 9px; border-radius: 8px; }
+      .gauge-used { font-size: 18px; }
+      .gauge-pct { font-size: 15px; }
+      .tiles-grid { grid-template-columns: 1fr; gap: 4px; }
+      .tile {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 4px 7px;
+      }
+      .tile-val { margin-top: 0; font-size: 11.5px; }
+      .m-sub { display: none; }
+      .chart-svg { height: 56px; }
+      .meta-mid { display: none; }
+      .sub-right { display: none; }
+    }
+
+    /* Wide / Full-Page Global Sidebar */
+    @media (min-width: 680px) {
+      .shell { max-width: 960px; padding: 4px 6px; }
+      .main-grid {
+        display: grid;
+        grid-template-columns: minmax(360px, 1.35fr) minmax(240px, 1fr);
+        gap: 12px;
+        align-items: start;
+      }
+      .chart-svg { height: 92px; }
+    }
   </style>
 </head>
 <body>

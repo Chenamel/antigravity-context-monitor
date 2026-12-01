@@ -8,6 +8,7 @@ export interface Messages {
   modeAuto: string;
   modeAutoTip: string;
   modePinned: string;
+  modePinnedShort: string;
   modePinnedTip: string;
   syncLive: string;
   syncPaused: string;
@@ -24,8 +25,11 @@ export interface Messages {
   quotaReset: string;
   compactLimit: string;
   beforeCompact: string;
+  beforeCompactShort: string;
   overCompact: string;
+  overCompactShort: string;
   windowShare: string;
+  windowShareShort: string;
   highUsageTip: string;
   compactBtn: string;
   compactSent: string;
@@ -38,9 +42,13 @@ export interface Messages {
   metricTurns: string;
   metricTurnsVal: string;
   metricStepsSub: string;
+  metricStepsSubShort: string;
   metricCache: string;
+  metricCacheShort: string;
   metricCacheSub: string;
+  metricCacheSubShort: string;
   metricCompactions: string;
+  metricCompactionsShort: string;
   metricCompactionsVal: string;
   metricPeakSub: string;
   metricLastSub: string;
@@ -68,6 +76,7 @@ export interface Messages {
   sessionFallback: string;
   switchSessionTip: string;
   turnsCount: string;
+  turnsCountShort: string;
 }
 
 export const MESSAGES: Record<Locale, Messages> = {
@@ -79,6 +88,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     modeAuto: '自动追踪',
     modeAutoTip: '自动跟随当前活跃或最新更新的对话',
     modePinned: '已锁定 · 恢复自动',
+    modePinnedShort: '已锁定',
     modePinnedTip: '已固定查看指定对话，点击恢复自动追踪',
     syncLive: '同步中',
     syncPaused: '已暂停',
@@ -95,8 +105,11 @@ export const MESSAGES: Record<Locale, Messages> = {
     quotaReset: '{time} 重置',
     compactLimit: '压缩阈值',
     beforeCompact: '压缩前剩余 {n}',
+    beforeCompactShort: '余 {n}',
     overCompact: '已超出压缩阈值 +{n}',
+    overCompactShort: '超 +{n}',
     windowShare: '窗口 {win} · 占 {pct}%',
+    windowShareShort: '{win} ({pct}%)',
     highUsageTip: '接近自动压缩阈值，可主动整理上下文',
     compactBtn: '发送 /compact',
     compactSent: '已发送 /compact',
@@ -109,9 +122,13 @@ export const MESSAGES: Record<Locale, Messages> = {
     metricTurns: '对话轮次',
     metricTurnsVal: '{n} 轮',
     metricStepsSub: '{n} 步',
+    metricStepsSubShort: '{n} 步',
     metricCache: '缓存命中',
+    metricCacheShort: '缓存',
     metricCacheSub: '前缀复用',
+    metricCacheSubShort: '命中',
     metricCompactions: '上下文压缩',
+    metricCompactionsShort: '压缩',
     metricCompactionsVal: '{n} 次',
     metricPeakSub: '峰值 {n}',
     metricLastSub: '上次 {n}',
@@ -139,6 +156,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     sessionFallback: '会话 {id}',
     switchSessionTip: '点击切换查看其他会话',
     turnsCount: '{n} 轮',
+    turnsCountShort: '{n} 轮',
   },
   en: {
     docTitle: 'Context Telemetry',
@@ -148,6 +166,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     modeAuto: 'Auto',
     modeAutoTip: 'Automatically follows the running or latest active session',
     modePinned: 'Pinned · Resume',
+    modePinnedShort: 'Pinned',
     modePinnedTip: 'Pinned to selected session · Click to resume auto-tracking',
     syncLive: 'Live',
     syncPaused: 'Paused',
@@ -164,8 +183,11 @@ export const MESSAGES: Record<Locale, Messages> = {
     quotaReset: 'Resets {time}',
     compactLimit: 'Compact Limit',
     beforeCompact: '{n} before compact',
+    beforeCompactShort: '{n} left',
     overCompact: '+{n} over compact limit',
+    overCompactShort: '+{n} over',
     windowShare: 'Window {win} · {pct}%',
+    windowShareShort: '{win} ({pct}%)',
     highUsageTip: 'Approaching auto-compact limit.',
     compactBtn: 'Run /compact',
     compactSent: 'Sent /compact',
@@ -178,9 +200,13 @@ export const MESSAGES: Record<Locale, Messages> = {
     metricTurns: 'Turns',
     metricTurnsVal: '{n}',
     metricStepsSub: '{n} steps',
+    metricStepsSubShort: '{n} stp',
     metricCache: 'Cache Hit',
+    metricCacheShort: 'Cache',
     metricCacheSub: 'Prefix cache',
+    metricCacheSubShort: 'Hit',
     metricCompactions: 'Compactions',
+    metricCompactionsShort: 'Compacts',
     metricCompactionsVal: '{n}',
     metricPeakSub: 'Peak {n}',
     metricLastSub: 'Last {n}',
@@ -208,6 +234,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     sessionFallback: 'Session {id}',
     switchSessionTip: 'Switch inspected session',
     turnsCount: '{n} turns',
+    turnsCountShort: '{n}t',
   },
 };
 

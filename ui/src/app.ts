@@ -289,7 +289,7 @@ function renderTrendChart(active: ActiveStats, budget: number): string {
     </div>
     <div class="chart-meta mono">
       <span>${escapeHtml(fmtMsg(m.chartT1, { t: firstTurn.turnIndex, n: fmtK(firstTurn.totalContext) }))}</span>
-      <span>${escapeHtml(fmtMsg(m.chartPeak, { n: fmtK(slicePeak) }))}</span>
+      <span class="meta-mid">${escapeHtml(fmtMsg(m.chartPeak, { n: fmtK(slicePeak) }))}</span>
       <span>${escapeHtml(fmtMsg(m.chartTn, { t: lastTurn.turnIndex, n: fmtK(lastTurn.totalContext) }))}</span>
     </div>
   `;
@@ -363,8 +363,9 @@ function renderModelStrip(active: ActiveStats): string {
   const quotaHtml = active.quota
     ? (() => {
         const hhmm = fmtLocalHHMM(active.quota.resetTime);
-        const resetTxt = hhmm ? ` · ${fmtMsg(m.quotaReset, { time: hhmm })}` : '';
-        return `<span class="quota-chip mono" title="${escapeHtml(m.quotaLabel)}">${escapeHtml(m.quotaLabel)} ${active.quota.remainingPct.toFixed(0)}%${escapeHtml(resetTxt)}</span>`;
+        const resetFull = hhmm ? ` · ${fmtMsg(m.quotaReset, { time: hhmm })}` : '';
+        const resetShort = hhmm ? ` · ↻${hhmm}` : '';
+        return `<span class="quota-chip mono" title="${escapeHtml(m.quotaLabel)}">${escapeHtml(m.quotaLabel)} ${active.quota.remainingPct.toFixed(0)}%<span class="lbl-full">${escapeHtml(resetFull)}</span><span class="lbl-short">${escapeHtml(resetShort)}</span></span>`;
       })()
     : '';
 
@@ -547,10 +548,14 @@ function render(force: boolean = false): void {
         </div>`
       : '';
 
-  const remainLabel =
+  const remainLabelFull =
     remain >= 0
       ? fmtMsg(m.beforeCompact, { n: fmtK(remain) })
       : fmtMsg(m.overCompact, { n: fmtK(Math.abs(remain)) });
+  const remainLabelShort =
+    remain >= 0
+      ? fmtMsg(m.beforeCompactShort, { n: fmtK(remain) })
+      : fmtMsg(m.overCompactShort, { n: fmtK(Math.abs(remain)) });
 
   const compactionsSub =
     active.checkpointCount > 0 && active.lastCompactBefore > 0
@@ -572,7 +577,7 @@ function render(force: boolean = false): void {
             <span class="conv-pct mono ${toneClass(cPct)}">${cPct.toFixed(0)}%</span>
           </div>
           <div class="conv-row-sub">
-            <span class="sub-left">${escapeHtml(shortModel(c.modelLabel || c.model))} · ${escapeHtml(fmtMsg(m.turnsCount, { n: c.turnCount }))}</span>
+            <span class="sub-left">${escapeHtml(shortModel(c.modelLabel || c.model))} · <span class="lbl-full">${escapeHtml(fmtMsg(m.turnsCount, { n: c.turnCount }))}</span><span class="lbl-short">${escapeHtml(fmtMsg(m.turnsCountShort, { n: c.turnCount }))}</span></span>
             <span class="sub-right mono">${fmtK(c.currentContextTokens)} / ${fmtK(cBudget)}</span>
           </div>
           <div class="mini-track">
@@ -585,8 +590,13 @@ function render(force: boolean = false): void {
 
   const openLogHtml =
     canSendMessage && active.transcriptUri
-      ? `<button id="openLogBtn" class="log-btn" title="${escapeHtml(m.openLogTip)}">${escapeHtml(m.openLogBtn)} ↗</button>`
+      ? `<button id="openLogBtn" class="log-btn" title="${escapeHtml(m.openLogTip)}"><span class="lbl-full">${escapeHtml(m.openLogBtn)} </span>↗</button>`
       : '';
+
+  const followLabelHtml =
+    pinnedCid === null
+      ? `<span>${escapeHtml(m.modeAuto)}</span>`
+      : `<span class="lbl-full">${escapeHtml(m.modePinned)}</span><span class="lbl-short">${escapeHtml(m.modePinnedShort)}</span>`;
 
   const syncTitle = `${autoRefresh ? m.syncLiveTip : m.syncPausedTip} · ${m.lastSyncPrefix} ${lastUpdatedStr}`;
 
@@ -595,13 +605,13 @@ function render(force: boolean = false): void {
       <header class="pane-head">
         <button id="followBtn" class="mode-pill ${pinnedCid === null ? 'on' : ''}" title="${escapeHtml(pinnedCid === null ? m.modeAutoTip : m.modePinnedTip)}">
           <span class="pulse-dot ${pinnedCid === null ? 'on' : ''}"></span>
-          <span>${escapeHtml(pinnedCid === null ? m.modeAuto : m.modePinned)}</span>
+          ${followLabelHtml}
         </button>
         <div class="head-actions">
           ${openLogHtml}
           <button id="autoBtn" class="act-btn ${autoRefresh ? 'on' : ''}" title="${escapeHtml(syncTitle)}">
             <span class="sync-dot ${autoRefresh ? 'on' : ''}"></span>
-            <span>${escapeHtml(autoRefresh ? m.syncLive : m.syncPaused)}</span>
+            <span class="lbl-full">${escapeHtml(autoRefresh ? m.syncLive : m.syncPaused)}</span>
           </button>
           <button id="refreshBtn" class="act-btn" title="${escapeHtml(m.refreshNowTip)}">↻</button>
         </div>
@@ -609,70 +619,72 @@ function render(force: boolean = false): void {
 
       ${runningBannerHtml}
 
-      <section class="panel active-panel">
-        <div class="title-block">
-          <button id="switcherBtn" class="title-btn" title="${escapeHtml(m.switchSessionTip)}">
-            <span class="conv-state ${isRunning ? 'running' : active.isOpen ? 'open' : ''}"></span>
-            <span class="conv-title">${escapeHtml(sessionTitle(active))}</span>
-            <span class="chev">${switcherOpen ? '▴' : '▾'}</span>
-          </button>
-          ${switcherHtml}
-          ${renderModelStrip(active)}
-        </div>
-
-        <div class="gauge-head">
-          <div class="gauge-nums">
-            <span class="gauge-used mono">${fmtK(used)}</span>
-            <span class="gauge-cap mono">/ ${fmtK(budget)} ${escapeHtml(m.compactLimit)}</span>
+      <div class="main-grid">
+        <section class="panel active-panel">
+          <div class="title-block">
+            <button id="switcherBtn" class="title-btn" title="${escapeHtml(m.switchSessionTip)}">
+              <span class="conv-state ${isRunning ? 'running' : active.isOpen ? 'open' : ''}"></span>
+              <span class="conv-title">${escapeHtml(sessionTitle(active))}</span>
+              <span class="chev">${switcherOpen ? '▴' : '▾'}</span>
+            </button>
+            ${switcherHtml}
+            ${renderModelStrip(active)}
           </div>
-          <span class="gauge-pct mono ${tCls}">${pct.toFixed(1)}%</span>
-        </div>
 
-        <div class="track-wrap">
-          <div class="telemetry-track">
-            ${barHtml}
+          <div class="gauge-head">
+            <div class="gauge-nums">
+              <span class="gauge-used mono">${fmtK(used)}</span>
+              <span class="gauge-cap mono">/ ${fmtK(budget)}<span class="cap-label"> ${escapeHtml(m.compactLimit)}</span></span>
+            </div>
+            <span class="gauge-pct mono ${tCls}">${pct.toFixed(1)}%</span>
           </div>
-          <div class="scale-ticks mono">
-            <span>${escapeHtml(remainLabel)}</span>
-            <span>${escapeHtml(fmtMsg(m.windowShare, { win: fmtK(win), pct: winPct.toFixed(1) }))}</span>
+
+          <div class="track-wrap">
+            <div class="telemetry-track">
+              ${barHtml}
+            </div>
+            <div class="scale-ticks mono">
+              <span><span class="lbl-full">${escapeHtml(remainLabelFull)}</span><span class="lbl-short">${escapeHtml(remainLabelShort)}</span></span>
+              <span><span class="lbl-full">${escapeHtml(fmtMsg(m.windowShare, { win: fmtK(win), pct: winPct.toFixed(1) }))}</span><span class="lbl-short">${escapeHtml(fmtMsg(m.windowShareShort, { win: fmtK(win), pct: winPct.toFixed(1) }))}</span></span>
+            </div>
           </div>
-        </div>
 
-        ${highUsageHtml}
+          ${highUsageHtml}
 
-        <div class="tiles-grid">
-          ${tilesHtml}
-        </div>
-
-        <div class="metrics-strip">
-          <div class="m-cell">
-            <span class="m-k">${escapeHtml(m.metricTurns)}</span>
-            <span class="m-v mono">${escapeHtml(fmtMsg(m.metricTurnsVal, { n: active.turnCount }))}</span>
-            <span class="m-sub mono">${escapeHtml(fmtMsg(m.metricStepsSub, { n: active.stepCount }))}</span>
+          <div class="tiles-grid">
+            ${tilesHtml}
           </div>
-          <div class="m-cell">
-            <span class="m-k">${escapeHtml(m.metricCache)}</span>
-            <span class="m-v mono">${active.cacheHitRate}%</span>
-            <span class="m-sub">${escapeHtml(m.metricCacheSub)}</span>
-          </div>
-          <div class="m-cell">
-            <span class="m-k">${escapeHtml(m.metricCompactions)}</span>
-            <span class="m-v mono">${escapeHtml(fmtMsg(m.metricCompactionsVal, { n: active.checkpointCount }))}</span>
-            <span class="m-sub mono">${escapeHtml(compactionsSub)}</span>
-          </div>
-        </div>
 
-        <div class="chart-box">
-          ${renderTrendChart(active, budget)}
-        </div>
-      </section>
+          <div class="metrics-strip">
+            <div class="m-cell">
+              <span class="m-k">${escapeHtml(m.metricTurns)}</span>
+              <span class="m-v mono">${escapeHtml(fmtMsg(m.metricTurnsVal, { n: active.turnCount }))}</span>
+              <span class="m-sub mono"><span class="lbl-full">${escapeHtml(fmtMsg(m.metricStepsSub, { n: active.stepCount }))}</span><span class="lbl-short">${escapeHtml(fmtMsg(m.metricStepsSubShort, { n: active.stepCount }))}</span></span>
+            </div>
+            <div class="m-cell">
+              <span class="m-k"><span class="lbl-full">${escapeHtml(m.metricCache)}</span><span class="lbl-short">${escapeHtml(m.metricCacheShort)}</span></span>
+              <span class="m-v mono">${active.cacheHitRate}%</span>
+              <span class="m-sub"><span class="lbl-full">${escapeHtml(m.metricCacheSub)}</span><span class="lbl-short">${escapeHtml(m.metricCacheSubShort)}</span></span>
+            </div>
+            <div class="m-cell">
+              <span class="m-k"><span class="lbl-full">${escapeHtml(m.metricCompactions)}</span><span class="lbl-short">${escapeHtml(m.metricCompactionsShort)}</span></span>
+              <span class="m-v mono">${escapeHtml(fmtMsg(m.metricCompactionsVal, { n: active.checkpointCount }))}</span>
+              <span class="m-sub mono">${escapeHtml(compactionsSub)}</span>
+            </div>
+          </div>
 
-      <section class="panel list-panel">
-        <div class="list-head">${escapeHtml(m.recentSessions)}</div>
-        <div class="conv-list">
-          ${convListHtml}
-        </div>
-      </section>
+          <div class="chart-box">
+            ${renderTrendChart(active, budget)}
+          </div>
+        </section>
+
+        <section class="panel list-panel">
+          <div class="list-head">${escapeHtml(m.recentSessions)}</div>
+          <div class="conv-list">
+            ${convListHtml}
+          </div>
+        </section>
+      </div>
     </div>
   `;
 
