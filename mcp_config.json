@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "monitor": {
+      "command": "python3",
+      "args": ["-u", "${PLUGIN_ROOT}/server.py"]
+    }
+  }
+}

@@ -1,0 +1,226 @@
+export type Locale = 'zh-CN' | 'en';
+
+export interface Messages {
+  docTitle: string;
+  connecting: string;
+  noTranscripts: string;
+  waitingTurns: string;
+  modeAuto: string;
+  modeAutoTip: string;
+  modePinned: string;
+  modePinnedTip: string;
+  syncLive: string;
+  syncPaused: string;
+  syncLiveTip: string;
+  syncPausedTip: string;
+  lastSyncPrefix: string;
+  refreshNowTip: string;
+  orchPlan: string;
+  orchExec: string;
+  orchSingle: string;
+  planRole: string;
+  execRole: string;
+  quotaLabel: string;
+  quotaReset: string;
+  compactLimit: string;
+  beforeCompact: string;
+  overCompact: string;
+  windowShare: string;
+  highUsageTip: string;
+  compactBtn: string;
+  compactSent: string;
+  openLogBtn: string;
+  openLogTip: string;
+  catSystem: string;
+  catTools: string;
+  catMessages: string;
+  catToolIo: string;
+  metricTurns: string;
+  metricTurnsVal: string;
+  metricStepsSub: string;
+  metricCache: string;
+  metricCacheSub: string;
+  metricCompactions: string;
+  metricCompactionsVal: string;
+  metricPeakSub: string;
+  metricLastSub: string;
+  rangeAuto: string;
+  rangeCycle: string;
+  range50: string;
+  rangeAll: string;
+  legendCompact: string;
+  legendSwitch: string;
+  legendLimit: string;
+  tipTurn: string;
+  tipCompactBadge: string;
+  tipSwitchBadge: string;
+  chartT1: string;
+  chartPeak: string;
+  chartTn: string;
+  chartLimitLine: string;
+  chartCompactMark: string;
+  chartSwitchMark: string;
+  runningOtherToast: string;
+  switchAction: string;
+  recentSessions: string;
+  stateRunning: string;
+  stateOpen: string;
+  sessionFallback: string;
+  switchSessionTip: string;
+  turnsCount: string;
+}
+
+export const MESSAGES: Record<Locale, Messages> = {
+  'zh-CN': {
+    docTitle: '上下文监视器',
+    connecting: '正在建立遥测连接…',
+    noTranscripts: '暂无对话轨迹记录',
+    waitingTurns: '等待首次模型响应…',
+    modeAuto: '自动追踪',
+    modeAutoTip: '自动跟随当前活跃或最新更新的对话',
+    modePinned: '已锁定 · 恢复自动',
+    modePinnedTip: '已固定查看指定对话，点击恢复自动追踪',
+    syncLive: '同步中',
+    syncPaused: '已暂停',
+    syncLiveTip: '每 2 秒自动同步 · 点击暂停',
+    syncPausedTip: '自动同步已暂停 · 点击恢复',
+    lastSyncPrefix: '上次同步',
+    refreshNowTip: '立即刷新',
+    orchPlan: '编排器 · 规划',
+    orchExec: '编排器 · 执行',
+    orchSingle: '编排器',
+    planRole: '规划',
+    execRole: '执行',
+    quotaLabel: '额度',
+    quotaReset: '{time} 重置',
+    compactLimit: '压缩阈值',
+    beforeCompact: '压缩前剩余 {n}',
+    overCompact: '已超出压缩阈值 +{n}',
+    windowShare: '窗口 {win} · 占 {pct}%',
+    highUsageTip: '接近自动压缩阈值，可主动整理上下文',
+    compactBtn: '发送 /compact',
+    compactSent: '已发送 /compact',
+    openLogBtn: '轨迹日志',
+    openLogTip: '在侧栏打开原始轨迹日志',
+    catSystem: '系统提示',
+    catTools: '工具定义',
+    catMessages: '对话消息',
+    catToolIo: '工具上下文',
+    metricTurns: '对话轮次',
+    metricTurnsVal: '{n} 轮',
+    metricStepsSub: '{n} 步',
+    metricCache: '缓存命中',
+    metricCacheSub: '前缀复用',
+    metricCompactions: '上下文压缩',
+    metricCompactionsVal: '{n} 次',
+    metricPeakSub: '峰值 {n}',
+    metricLastSub: '上次 {n}',
+    rangeAuto: '自动',
+    rangeCycle: '本周期',
+    range50: '近50',
+    rangeAll: '全部',
+    legendCompact: '压缩',
+    legendSwitch: '切模型',
+    legendLimit: '阈值',
+    tipTurn: '第 {t} 轮',
+    tipCompactBadge: '上下文压缩重置',
+    tipSwitchBadge: '模型切换 · 分词器变化',
+    chartT1: 'T{t} · {n}',
+    chartPeak: '区间峰值 {n}',
+    chartTn: 'T{t} · {n}',
+    chartLimitLine: '压缩线 {n}',
+    chartCompactMark: '上下文压缩点',
+    chartSwitchMark: '模型切换: {model}',
+    runningOtherToast: '{title} 正在运行',
+    switchAction: '切换',
+    recentSessions: '近期会话',
+    stateRunning: '运行中',
+    stateOpen: '打开中',
+    sessionFallback: '会话 {id}',
+    switchSessionTip: '点击切换查看其他会话',
+    turnsCount: '{n} 轮',
+  },
+  en: {
+    docTitle: 'Context Telemetry',
+    connecting: 'Connecting telemetry…',
+    noTranscripts: 'No conversation transcripts found',
+    waitingTurns: 'Waiting for first model response…',
+    modeAuto: 'Auto',
+    modeAutoTip: 'Automatically follows the running or latest active session',
+    modePinned: 'Pinned · Resume',
+    modePinnedTip: 'Pinned to selected session · Click to resume auto-tracking',
+    syncLive: 'Live',
+    syncPaused: 'Paused',
+    syncLiveTip: 'Auto-sync every 2s · Click to pause',
+    syncPausedTip: 'Auto-sync paused · Click to resume',
+    lastSyncPrefix: 'Last sync',
+    refreshNowTip: 'Refresh now',
+    orchPlan: 'Orchestrator · Plan',
+    orchExec: 'Orchestrator · Execute',
+    orchSingle: 'Orchestrator',
+    planRole: 'Plan',
+    execRole: 'Exec',
+    quotaLabel: 'Quota',
+    quotaReset: 'Resets {time}',
+    compactLimit: 'Compact Limit',
+    beforeCompact: '{n} before compact',
+    overCompact: '+{n} over compact limit',
+    windowShare: 'Window {win} · {pct}%',
+    highUsageTip: 'Approaching auto-compact limit.',
+    compactBtn: 'Run /compact',
+    compactSent: 'Sent /compact',
+    openLogBtn: 'Log',
+    openLogTip: 'Open raw transcript log in side pane',
+    catSystem: 'System Prompt',
+    catTools: 'Tool Schemas',
+    catMessages: 'Messages',
+    catToolIo: 'Tool Output',
+    metricTurns: 'Turns',
+    metricTurnsVal: '{n}',
+    metricStepsSub: '{n} steps',
+    metricCache: 'Cache Hit',
+    metricCacheSub: 'Prefix cache',
+    metricCompactions: 'Compactions',
+    metricCompactionsVal: '{n}',
+    metricPeakSub: 'Peak {n}',
+    metricLastSub: 'Last {n}',
+    rangeAuto: 'Auto',
+    rangeCycle: 'Cycle',
+    range50: '50',
+    rangeAll: 'All',
+    legendCompact: 'Compact',
+    legendSwitch: 'Switch',
+    legendLimit: 'Limit',
+    tipTurn: 'Turn {t}',
+    tipCompactBadge: 'Compaction reset',
+    tipSwitchBadge: 'Model switch · Tokenizer change',
+    chartT1: 'T{t} · {n}',
+    chartPeak: 'Peak {n}',
+    chartTn: 'T{t} · {n}',
+    chartLimitLine: 'Limit {n}',
+    chartCompactMark: 'Compaction checkpoint',
+    chartSwitchMark: 'Model switch: {model}',
+    runningOtherToast: '{title} is running',
+    switchAction: 'Switch',
+    recentSessions: 'Recent Sessions',
+    stateRunning: 'Running',
+    stateOpen: 'Open',
+    sessionFallback: 'Session {id}',
+    switchSessionTip: 'Switch inspected session',
+    turnsCount: '{n} turns',
+  },
+};
+
+export function resolveLocale(hostLocale?: string): Locale {
+  const candidate =
+    hostLocale ||
+    (typeof navigator !== 'undefined'
+      ? navigator.languages?.[0] || navigator.language
+      : '') ||
+    'en';
+  return candidate.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
+}
+
+export function fmtMsg(template: string, vars: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
+}

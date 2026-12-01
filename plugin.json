@@ -1,0 +1,17 @@
+{
+  "name": "context-monitor",
+  "displayName": "Context Monitor",
+  "version": "2.2.0",
+  "description": "Real-time context window, Orchestrator dual-model phase, and quota telemetry monitor for Antigravity.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "Chenamel",
+    "url": "https://github.com/Chenamel"
+  },
+  "repository": "https://github.com/Chenamel/antigravity-context-monitor",
+  "suggestedPrompts": [
+    "Open the Context Monitor panel for this conversation",
+    "Check my current context window usage and cache hit rate",
+    "Inspect recent conversations and see which ones are close to auto-compaction"
+  ]
+}

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <!-- Outer subtle telemetry ring (12px margin baked in for clean light/dark framing) -->
+  <circle cx="64" cy="64" r="46" stroke="#94A3B8" stroke-opacity="0.24" stroke-width="10" />
+  <!-- 3-segment context arc: System/Tools (indigo), Messages (emerald), Output/Peak (amber) -->
+  <path d="M 31.5 96.5 A 46 46 0 0 1 64 18" stroke="#6366F1" stroke-width="10" stroke-linecap="round" />
+  <path d="M 73 18.9 A 46 46 0 0 1 108.5 52" stroke="#10B981" stroke-width="10" stroke-linecap="round" />
+  <path d="M 109.8 62 A 46 46 0 0 1 96.5 96.5" stroke="#F59E0B" stroke-width="10" stroke-linecap="round" />
+  <!-- Inner telemetry pulse wave + indicator -->
+  <path d="M 38 66 L 49 66 L 55 51 L 64 78 L 73 56 L 79 66 L 90 66"
+        stroke="#3B82F6" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="64" cy="96" r="4.5" fill="#10B981" />
+</svg>
