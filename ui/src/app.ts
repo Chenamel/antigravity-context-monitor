@@ -16,6 +16,7 @@ interface TurnStat {
   compacted?: number;
   isCompactPoint?: boolean;
   modelSwitch?: boolean;
+  familySwitch?: boolean;
 }
 
 interface ChartWindow {
@@ -114,10 +115,13 @@ interface RenderedChartPoint {
 
 const app = new App({ name: 'Context Telemetry', version: '2.2.0' }, {});
 
+const RANGE_ORDER: ChartRange[] = ['auto', 'cycle', '50', 'all'];
+
 let locale: Locale = resolveLocale();
 let latestData: MonitorPayload | null = null;
 let pinnedCid: string | null = null;
 let chartRange: ChartRange = 'auto';
+let chartSlideDir: 'left' | 'right' | '' = '';
 let autoRefresh = true;
 let switcherOpen = false;
 let logDrawerOpen = false;
@@ -272,6 +276,9 @@ function renderTrendChart(active: ActiveStats, budget: number): string {
     )
     .join('');
 
+  const slideCls = chartSlideDir ? ` slide-${chartSlideDir}` : '';
+  chartSlideDir = '';
+
   return `
     <div class="chart-top">
       <div class="chart-legend">
@@ -282,7 +289,7 @@ function renderTrendChart(active: ActiveStats, budget: number): string {
       <div class="range-group">${rangeBtnsHtml}</div>
     </div>
     <div class="chart-stage" id="chartStage">
-      <svg viewBox="0 0 ${CHART_W} ${CHART_H}" class="chart-svg" preserveAspectRatio="none">
+      <svg viewBox="0 0 ${CHART_W} ${CHART_H}" class="chart-svg${slideCls}" preserveAspectRatio="none">
         <defs>
           <linearGradient id="agyArea" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="var(--color-ring-primary, #3b82f6)" stop-opacity="0.22" />
@@ -318,7 +325,7 @@ function bindChartHover(): void {
   if (!stage || !tip || !crosshair || !hoverDot || !renderedChartPts.length) return;
 
   const hide = () => {
-    tip.hidden = true;
+    tip.classList.remove('visible');
     crosshair.setAttribute('visibility', 'hidden');
     hoverDot.setAttribute('visibility', 'hidden');
   };
@@ -354,7 +361,9 @@ function bindChartHover(): void {
     if (turn.isCompactPoint) {
       badges.push(`<span class="tip-badge amber">${escapeHtml(m.tipCompactBadge)}</span>`);
     }
-    if (turn.modelSwitch) {
+    if (turn.familySwitch) {
+      badges.push(`<span class="tip-badge violet">${escapeHtml(m.tipFamilySwitchBadge)}</span>`);
+    } else if (turn.modelSwitch) {
       badges.push(`<span class="tip-badge violet">${escapeHtml(m.tipSwitchBadge)}</span>`);
     }
 
@@ -364,11 +373,14 @@ function bindChartHover(): void {
       ${badges.length ? `<div class="tip-badges">${badges.join('')}</div>` : ''}
     `;
     tip.hidden = false;
+    tip.classList.add('visible');
 
     const px = (nearest.x / CHART_W) * rect.width;
     const tipW = tip.offsetWidth || 130;
-    const clampedLeft = Math.max(4, Math.min(rect.width - tipW - 4, px - tipW / 2));
+    const clampedLeft = Math.max(2, Math.min(rect.width - tipW - 2, px - tipW / 2));
+    const caretX = Math.max(8, Math.min(tipW - 8, px - clampedLeft));
     tip.style.left = `${clampedLeft.toFixed(0)}px`;
+    tip.style.setProperty('--caret-x', `${caretX.toFixed(0)}px`);
   });
 }
 
@@ -852,6 +864,9 @@ function render(force: boolean = false): void {
     btn.addEventListener('click', () => {
       const rng = btn.dataset.range as ChartRange | undefined;
       if (rng && rng !== chartRange) {
+        const prevIdx = RANGE_ORDER.indexOf(chartRange);
+        const nextIdx = RANGE_ORDER.indexOf(rng);
+        chartSlideDir = nextIdx > prevIdx ? 'right' : 'left';
         chartRange = rng;
         void refreshStats();
       }

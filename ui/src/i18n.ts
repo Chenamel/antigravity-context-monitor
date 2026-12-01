@@ -71,6 +71,7 @@ export interface Messages {
   tipTurn: string;
   tipCompactBadge: string;
   tipSwitchBadge: string;
+  tipFamilySwitchBadge: string;
   chartT1: string;
   chartPeak: string;
   chartTn: string;
@@ -159,7 +160,8 @@ export const MESSAGES: Record<Locale, Messages> = {
     legendLimit: '阈值',
     tipTurn: '第 {t} 轮',
     tipCompactBadge: '上下文压缩重置',
-    tipSwitchBadge: '模型切换 · 分词器变化',
+    tipSwitchBadge: '模型切换',
+    tipFamilySwitchBadge: '跨模型切换 · 分词器变化',
     chartT1: 'T{t} · {n}',
     chartPeak: '区间峰值 {n}',
     chartTn: 'T{t} · {n}',
@@ -246,7 +248,8 @@ export const MESSAGES: Record<Locale, Messages> = {
     legendLimit: 'Limit',
     tipTurn: 'Turn {t}',
     tipCompactBadge: 'Compaction reset',
-    tipSwitchBadge: 'Model switch · Tokenizer change',
+    tipSwitchBadge: 'Model switch',
+    tipFamilySwitchBadge: 'Cross-family · Tokenizer change',
     chartT1: 'T{t} · {n}',
     chartPeak: 'Peak {n}',
     chartTn: 'T{t} · {n}',

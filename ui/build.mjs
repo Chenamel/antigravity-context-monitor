@@ -512,6 +512,7 @@ const html = `<!DOCTYPE html>
       padding: 2px 6px;
       cursor: pointer;
       white-space: nowrap;
+      transition: background 160ms ease, color 160ms ease;
     }
     .rng-btn:hover { color: var(--color-text-primary, #1f2328); }
     .rng-btn.active {
@@ -519,28 +520,59 @@ const html = `<!DOCTYPE html>
       color: var(--color-text-primary, #1f2328);
       font-weight: 600;
     }
+    .chart-box {
+      overflow: visible;
+    }
     .chart-stage {
       position: relative;
       width: 100%;
       cursor: crosshair;
+      overflow: visible;
     }
     .chart-svg {
       width: 100%;
       height: 72px;
       display: block;
     }
+    @keyframes slideFromRight {
+      from { opacity: 0.15; transform: translateX(12px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    @keyframes slideFromLeft {
+      from { opacity: 0.15; transform: translateX(-12px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    .chart-svg.slide-right { animation: slideFromRight 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+    .chart-svg.slide-left { animation: slideFromLeft 220ms cubic-bezier(0.22, 1, 0.36, 1); }
     .chart-tip {
       position: absolute;
-      top: 2px;
-      z-index: 10;
+      bottom: calc(100% + 6px);
+      left: 0;
+      z-index: 20;
       pointer-events: none;
+      opacity: 0;
+      transform: translateY(4px);
+      transition: left 85ms cubic-bezier(0.22, 1, 0.36, 1), opacity 130ms ease, transform 130ms ease;
       background: var(--color-background-primary, #ffffff);
       border: 1px solid var(--color-border-secondary, #cbd5e1);
       border-radius: 6px;
-      padding: 4px 7px;
+      padding: 4px 8px;
       font-size: 10.5px;
-      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.12);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
       white-space: nowrap;
+    }
+    .chart-tip.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .chart-tip::after {
+      content: '';
+      position: absolute;
+      top: 100%;
+      left: var(--caret-x, 50%);
+      transform: translateX(-50%);
+      border: 5px solid transparent;
+      border-top-color: var(--color-border-secondary, #cbd5e1);
     }
     .tip-head { font-size: 11px; color: var(--color-text-primary, #1f2328); }
     .tip-model { font-size: 10px; color: var(--color-text-secondary, #6b7280); margin-top: 1px; }

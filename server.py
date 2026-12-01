@@ -287,7 +287,13 @@ def _apply_line(state: dict, raw_line: bytes) -> None:
 
     if etype == "USER_INPUT":
         state["msg_chars"] += clen
-        if state["orchestrator_active"]:
+        text = content if isinstance(content, str) else ""
+        if "USER_SETTINGS_CHANGE" in text and "Model Selection" in text:
+            state["orchestrator_active"] = False
+            state["orchestrator_phase"] = "single"
+            state["planner_model"] = ""
+            state["executor_model"] = ""
+        elif state["orchestrator_active"]:
             state["orchestrator_phase"] = "plan"
         return
 
@@ -323,6 +329,7 @@ def _apply_line(state: dict, raw_line: bytes) -> None:
                 state["orchestrator_active"] = True
 
         model_switch = bool(prev_model and new_model and new_model != prev_model)
+        family_switch = bool(model_switch and model_family(prev_model) != model_family(new_model))
         if model_switch and state["orchestrator_phase"] != "single":
             state["orchestrator_active"] = True
 
@@ -359,6 +366,7 @@ def _apply_line(state: dict, raw_line: bytes) -> None:
             "totalContext": tot,
             "compacted": state["checkpoint_count"],
             "modelSwitch": model_switch,
+            "familySwitch": family_switch,
         })
 
 
@@ -493,6 +501,7 @@ def slice_and_downsample_turns(
             "compacted": t["compacted"],
             "isCompactPoint": is_compact,
             "modelSwitch": bool(t["modelSwitch"]),
+            "familySwitch": bool(t.get("familySwitch", False)),
             "modelLabel": m_label,
         })
 
