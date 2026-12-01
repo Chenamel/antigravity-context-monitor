@@ -113,7 +113,7 @@ interface RenderedChartPoint {
   turn: TurnStat;
 }
 
-const app = new App({ name: 'Context Telemetry', version: '2.2.0' }, {});
+const app = new App({ name: 'Context Telemetry', version: '2.2.1' }, {});
 
 const RANGE_ORDER: ChartRange[] = ['auto', 'cycle', '50', 'all'];
 
@@ -560,12 +560,9 @@ function render(force: boolean = false): void {
         </div>`
       : '';
 
-  const compactActionHtml =
-    canSendMessage && pinnedCid === null
-      ? `<button id="compactBtn" class="warn-btn" ${compactSentRecently ? 'disabled' : ''}>${escapeHtml(
-          compactSentRecently ? m.compactSent : m.compactBtn
-        )}</button>`
-      : '';
+  const compactActionHtml = `<button id="compactBtn" class="warn-btn" ${compactSentRecently ? 'disabled' : ''}>${escapeHtml(
+    compactSentRecently ? m.compactSent : m.compactBtn
+  )}</button>`;
 
   const highUsageHtml =
     pct >= 85
@@ -795,20 +792,31 @@ function render(force: boolean = false): void {
 
   document.getElementById('compactBtn')?.addEventListener('click', async () => {
     if (compactSentRecently) return;
-    compactSentRecently = true;
-    render(true);
+    let copied = false;
     try {
-      await app.sendMessage({
-        role: 'user',
-        content: [{ type: 'text', text: '/compact' }],
-      });
+      await navigator.clipboard.writeText('/compact');
+      copied = true;
     } catch {
-      // Ignore if host rejects message
-    } finally {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = '/compact';
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+    if (copied) {
+      compactSentRecently = true;
+      render(true);
       window.setTimeout(() => {
         compactSentRecently = false;
         render(true);
-      }, 6000);
+      }, 2000);
     }
   });
 

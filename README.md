@@ -17,6 +17,19 @@
 
 ---
 
+## Gallery
+
+### Full-Page Dashboard (Light Theme)
+![Full-Page Dashboard](assets/screenshots/en-dashboard-light.png)
+
+### Side Pane Modes (Dark Theme + Hover Tooltip & Ultra-Narrow HUD)
+
+| Dark Side Pane & Interactive Hover Tooltip | Ultra-Narrow HUD (`~230px`) |
+| :---: | :---: |
+| ![Dark Mode & Hover Tooltip](assets/screenshots/en-pane-dark.png) | ![Ultra-Narrow HUD](assets/screenshots/en-pane-narrow.png) |
+
+---
+
 ## Why Context Monitor?
 
 Google Antigravity's CLI exposes `/context`, while the desktop app and IDE do not yet show a persistent context telemetry gauge in the UI. **Context Monitor** fills that gap as a lightweight, zero-dependency **MCP App** plugin that runs attached to Antigravity and renders directly inside the **Auxiliary Side Pane**, **Left Sidebar**, or **Inline Chat**.
@@ -24,17 +37,18 @@ Google Antigravity's CLI exposes `/context`, while the desktop app and IDE do no
 ### Key Features
 
 - **Automatic Model & Compaction Ceiling Detection** — Automatically identifies Gemini 4 / 3.8 (`1M` window, `~500K` auto-compact threshold), Claude 5.5 (`1M / 500K`), legacy Claude (`200K / 160K`), and GPT-OSS (`128K / 100K`), with real-time self-calibration if observed tokens exceed static bounds.
+- **Instant Post-Compaction Reset** — Immediately reflects `/compact` `CHECKPOINT` resets in both the gauge and growth curve without waiting for the next model turn.
 - **Orchestrator Dual-Model Tracking** — Detects Plan/Execute transitions (`Orchestrator · Plan` vs `Orchestrator · Execute`), displays the planner → executor model pair, and highlights model-switch points on the context chart.
 - **Live Quota & Cache Telemetry** — Pulls remaining model quota & reset time from Antigravity's local Language Server, alongside prompt-cache hit rate and compaction checkpoint history.
 - **Interactive Context Growth Chart** —
-  - **Auto / Manual Turn Ranges**: `Auto` (smartly focuses on the active compaction cycle for 500+ turn sessions), `Cycle`, `50`, and `All`.
-  - **Hover Crosshair & Tooltip**: Move across the curve to inspect exact turn number, token count, active model, compaction resets, and model-switch markers.
+  - **Auto / Manual Turn Ranges**: `Auto` (smartly focuses on the active compaction cycle for 500+ turn sessions), `Cycle`, `50`, and `All`, with smooth directional slide transitions.
+  - **Non-Occluding Hover Crosshair & Tooltip**: Floating tooltip above the curve lets you inspect exact turn number, token count, active model, compaction resets, and cross-family tokenizer switches without covering the line.
 - **Deep Antigravity Integrations**:
-  - **One-Click `/compact`**: Appears automatically when context usage reaches `≥ 85%` (in auto-follow conversation mode).
-  - **One-Click Trajectory Log**: Opens the raw `transcript.jsonl` directly in an Antigravity side-pane file tab.
+  - **One-Click `Copy /compact`**: Appears automatically when context usage reaches `≥ 85%`.
+  - **Trajectory Log Drawer**: Attempts to open `transcript.jsonl` in an Antigravity side-pane tab and falls back seamlessly to a built-in trajectory table with one-click path copying.
   - **Multi-Session Switcher**: Auto-follows the running or most recently active session, or lets you pin any recent session in one click.
+- **4-Tier Responsive Layout** — Adapts cleanly from an ultra-narrow monitoring HUD (`≤ 245px`) to a wide 2-column full-page dashboard (`≥ 680px`), in both English and Chinese.
 - **Zero-Flicker & Fast** — Incremental `(mtime_ns, size)` byte-offset transcript parsing, local IPv4 RPC caching (`~15 ms` warm), `revision`-gated DOM updates, and automatic pause when hidden.
-- **Automatic i18n & Theme Sync** — Follows Antigravity's host locale (`zh-CN` / `en`) and Light/Dark theme variables automatically.
 
 ---
 
@@ -45,28 +59,32 @@ Google Antigravity's CLI exposes `/context`, while the desktop app and IDE do no
 - **Google Antigravity** (Desktop App or IDE)
 - **Python 3.10+** (standard library only — **no `pip install` required**; `app.html` is pre-built)
 
-### Windows (PowerShell)
+### Option 1: Download Release ZIP (Recommended — No Git required)
 
-```powershell
-git clone https://github.com/Chenamel/antigravity-context-monitor.git
-cd antigravity-context-monitor
-.\scripts\install.ps1
-```
+1. Download **`antigravity-context-monitor-v2.2.1.zip`** from [**Releases**](https://github.com/Chenamel/antigravity-context-monitor/releases/latest) and extract it.
+2. Run the installer for your OS:
+   - **Windows (PowerShell)**:
+     ```powershell
+     cd antigravity-context-monitor-v2.2.1
+     .\scripts\install.ps1
+     ```
+   - **macOS / Linux**:
+     ```bash
+     cd antigravity-context-monitor-v2.2.1
+     chmod +x scripts/install.sh
+     ./scripts/install.sh
+     ```
 
-### macOS / Linux
+### Option 2: Git Clone
 
 ```bash
 git clone https://github.com/Chenamel/antigravity-context-monitor.git
 cd antigravity-context-monitor
-chmod +x scripts/install.sh
-./scripts/install.sh
 ```
 
+Then run `.\scripts\install.ps1` (Windows) or `./scripts/install.sh` (macOS/Linux).
+
 > **Note:** The installers copy the plugin to `~/.gemini/config/plugins/context-monitor/` and configure `mcp_config.json` with your detected Python executable (`python` on Windows, `python3` on macOS/Linux). Antigravity discovers new plugins automatically — no restart required.
-
-### Manual Install
-
-Copy `plugin.json`, `mcp_config.json`, `server.py`, `app.html`, and `assets/logo.svg` into `~/.gemini/config/plugins/context-monitor/`. If you are on Windows, ensure `mcp_config.json` uses `"command": "python"`.
 
 ---
 
@@ -116,7 +134,7 @@ npm install
 node build.mjs --install
 ```
 
-`node build.mjs` bundles `@modelcontextprotocol/ext-apps` and TypeScript into the self-contained `app.html`. Passing `--install` also copies `app.html` directly to `~/.gemini/config/plugins/context-monitor/app.html`.
+`node build.mjs` bundles `@modelcontextprotocol/ext-apps`, `zod`, and TypeScript into the self-contained `app.html`. Passing `--install` also copies `app.html` directly to `~/.gemini/config/plugins/context-monitor/app.html`.
 
 ---
 

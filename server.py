@@ -256,6 +256,8 @@ def _new_parse_state() -> dict:
         "orchestrator_phase": "single",
         "planner_model": "",
         "executor_model": "",
+        "compacted_since_last_turn": False,
+        "checkpoint_summary_chars": 0,
     }
 
 
@@ -279,6 +281,8 @@ def _apply_line(state: dict, raw_line: bytes) -> None:
             state["last_compact_before"] = state["last_turn_ctx"]
         state["msg_chars"] = float(clen)
         state["tool_io_chars"] = 0.0
+        state["compacted_since_last_turn"] = True
+        state["checkpoint_summary_chars"] = clen
         return
 
     if not state["first_user"] and etype == "USER_INPUT":
@@ -344,6 +348,8 @@ def _apply_line(state: dict, raw_line: bytes) -> None:
         inp = int(entry.get("input_tokens") or 0)
         cache = int(entry.get("cache_read_tokens") or 0)
         out = int(entry.get("output_tokens") or 0)
+        state["compacted_since_last_turn"] = False
+        state["checkpoint_summary_chars"] = 0
         state["total_output"] += out
         tot = inp + cache
         state["last_turn_ctx"] = tot
@@ -554,31 +560,40 @@ def build_session_view(
 ) -> dict:
     turns = state["turns"]
     latest = turns[-1] if turns else {"input": 0, "cache": 0, "output": 0, "totalContext": 0}
-    cur_ctx = latest["totalContext"]
-    cache_hit = round((latest["cache"] / cur_ctx) * 100, 1) if cur_ctx > 0 else 0.0
     run_state = (meta or {}).get("runState", "RUN_STATE_IDLE")
     title = (meta or {}).get("title") or extract_fallback_title(state["first_user"])
     model_id = state["model"] or ""
-    observed_peak = max(state["peak_context"], cur_ctx)
+    observed_peak = max(state["peak_context"], latest["totalContext"])
     spec = infer_model_spec(model_id, labels, observed_peak=observed_peak)
 
     est_first_user = estimate_tokens_from_chars(state["first_user_chars"])
     raw_baseline = max(0, state["first_turn_ctx"] - est_first_user) if state["first_turn_ctx"] > 0 else 0
     if state["first_turn_family"] == "gemini" and model_family(model_id) == "claude":
         raw_baseline = int(round(raw_baseline * 1.2))
-    baseline = min(cur_ctx, raw_baseline)
+
+    compacted_pending = bool(state.get("compacted_since_last_turn"))
+    if compacted_pending:
+        est_summary = estimate_tokens_from_chars(state.get("checkpoint_summary_chars", 0))
+        cur_ctx = raw_baseline + est_summary
+        baseline = min(cur_ctx, raw_baseline)
+        cache_hit = 0.0
+        message_tokens = max(0, cur_ctx - baseline)
+        tool_io_tokens = 0
+    else:
+        cur_ctx = latest["totalContext"]
+        baseline = min(cur_ctx, raw_baseline)
+        cache_hit = round((latest["cache"] / cur_ctx) * 100, 1) if cur_ctx > 0 else 0.0
+        remaining_ctx = max(0, cur_ctx - baseline)
+        total_chars = state["msg_chars"] + state["tool_io_chars"]
+        if total_chars > 0:
+            message_tokens = int(round(remaining_ctx * (state["msg_chars"] / total_chars)))
+            tool_io_tokens = max(0, remaining_ctx - message_tokens)
+        else:
+            message_tokens = remaining_ctx
+            tool_io_tokens = 0
 
     system_prompt_tokens = int(round(baseline * 0.42))
     tool_def_tokens = max(0, baseline - system_prompt_tokens)
-
-    remaining_ctx = max(0, cur_ctx - baseline)
-    total_chars = state["msg_chars"] + state["tool_io_chars"]
-    if total_chars > 0:
-        message_tokens = int(round(remaining_ctx * (state["msg_chars"] / total_chars)))
-        tool_io_tokens = max(0, remaining_ctx - message_tokens)
-    else:
-        message_tokens = remaining_ctx
-        tool_io_tokens = 0
 
     planner_id = state["planner_model"]
     executor_id = state["executor_model"]
@@ -609,6 +624,7 @@ def build_session_view(
         "stepCount": state["step_count"],
         "turnCount": len(turns),
         "checkpointCount": state["checkpoint_count"],
+        "compactedPending": compacted_pending,
         "lastCompactBefore": state["last_compact_before"],
         "peakContextTokens": observed_peak,
         "firstTurnTokens": turns[0]["totalContext"] if turns else 0,
@@ -629,6 +645,18 @@ def build_session_view(
 
     if include_details:
         pts, chart_win = slice_and_downsample_turns(turns, labels, chart_range=chart_range, max_points=85)
+        if compacted_pending:
+            pts.append({
+                "turnIndex": len(turns) + 1,
+                "step": state["step_count"],
+                "totalContext": cur_ctx,
+                "compacted": state["checkpoint_count"],
+                "isCompactPoint": True,
+                "modelSwitch": False,
+                "familySwitch": False,
+                "modelLabel": spec["modelLabel"],
+            })
+            chart_win["endTurn"] = len(turns) + 1
         view["turns"] = pts
         view["chartWindow"] = chart_win
         total_n = len(turns)
@@ -770,6 +798,7 @@ def collect_stats(conversation_id: str | None = None, chart_range: str = "auto")
         active["runState"] if active else "",
         active["model"] if active else "",
         active["orchestrator"]["phase"] if active else "",
+        str(int(active.get("compactedPending", False))) if active else "0",
         quota_rev,
         chart_range,
     ] + [
@@ -827,7 +856,7 @@ def handle_request(msg: dict) -> dict | None:
             "result": {
                 "protocolVersion": proto,
                 "capabilities": {"tools": {}, "resources": {}},
-                "serverInfo": {"name": "context-monitor", "version": "2.2.0"},
+                "serverInfo": {"name": "context-monitor", "version": "2.2.1"},
             },
         }
 
