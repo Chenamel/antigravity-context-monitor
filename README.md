@@ -39,7 +39,7 @@ Google Antigravity's CLI exposes `/context`, while the desktop app and IDE do no
 - **Automatic Model & Compaction Ceiling Detection** — Automatically identifies Gemini 4 / 3.8 (`1M` window, `~500K` auto-compact threshold), Claude 5.5 (`1M / 500K`), legacy Claude (`200K / 160K`), and GPT-OSS (`128K / 100K`), with real-time self-calibration if observed tokens exceed static bounds.
 - **Instant Post-Compaction Reset** — Immediately reflects `/compact` `CHECKPOINT` resets in both the gauge and growth curve without waiting for the next model turn.
 - **Orchestrator Dual-Model Tracking** — Detects Plan/Execute transitions (`Orchestrator · Plan` vs `Orchestrator · Execute`), displays the planner → executor model pair, and highlights model-switch points on the context chart.
-- **Live Quota & Cache Telemetry** — Pulls remaining model quota & reset time from Antigravity's local Language Server, alongside prompt-cache hit rate and compaction checkpoint history.
+- **Live Quota & Throughput Telemetry** — Automatically detects `5h` / `24h` / `7d` quota windows with reset countdowns, rolling median `~tok/s` generation speed, prompt-cache hit rate, and compaction checkpoint history.
 - **Interactive Context Growth Chart** —
   - **Auto / Manual Turn Ranges**: `Auto` (smartly focuses on the active compaction cycle for 500+ turn sessions), `Cycle`, `50`, and `All`, with smooth directional slide transitions.
   - **Non-Occluding Hover Crosshair & Tooltip**: Floating tooltip above the curve lets you inspect exact turn number, token count, active model, compaction resets, and cross-family tokenizer switches without covering the line.
@@ -61,16 +61,16 @@ Google Antigravity's CLI exposes `/context`, while the desktop app and IDE do no
 
 ### Option 1: Download Release ZIP (Recommended — No Git required)
 
-1. Download **`antigravity-context-monitor-v2.2.1.zip`** from [**Releases**](https://github.com/Chenamel/antigravity-context-monitor/releases/latest) and extract it.
+1. Download **`antigravity-context-monitor-v2.3.0.zip`** from [**Releases**](https://github.com/Chenamel/antigravity-context-monitor/releases/latest) and extract it.
 2. Run the installer for your OS:
    - **Windows (PowerShell)**:
      ```powershell
-     cd antigravity-context-monitor-v2.2.1
+     cd antigravity-context-monitor-v2.3.0
      .\scripts\install.ps1
      ```
    - **macOS / Linux**:
      ```bash
-     cd antigravity-context-monitor-v2.2.1
+     cd antigravity-context-monitor-v2.3.0
      chmod +x scripts/install.sh
      ./scripts/install.sh
      ```

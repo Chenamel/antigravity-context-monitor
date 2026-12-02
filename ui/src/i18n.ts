@@ -23,6 +23,7 @@ export interface Messages {
   execRole: string;
   quotaLabel: string;
   quotaReset: string;
+  quotaFullTip: string;
   compactLimit: string;
   beforeCompact: string;
   beforeCompactShort: string;
@@ -52,6 +53,11 @@ export interface Messages {
   metricTurnsVal: string;
   metricStepsSub: string;
   metricStepsSubShort: string;
+  metricSpeed: string;
+  metricSpeedShort: string;
+  metricSpeedSub: string;
+  metricSpeedTip: string;
+  metricSpeedEmptyTip: string;
   metricCache: string;
   metricCacheShort: string;
   metricCacheSub: string;
@@ -113,6 +119,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     execRole: '执行',
     quotaLabel: '额度',
     quotaReset: '{time} 重置',
+    quotaFullTip: '{win} 周期剩余额度 {pct}% · {reset}',
     compactLimit: '压缩阈值',
     beforeCompact: '压缩前剩余 {n}',
     beforeCompactShort: '余 {n}',
@@ -142,6 +149,11 @@ export const MESSAGES: Record<Locale, Messages> = {
     metricTurnsVal: '{n} 轮',
     metricStepsSub: '{n} 步',
     metricStepsSubShort: '{n} 步',
+    metricSpeed: '生成速率',
+    metricSpeedShort: '速率',
+    metricSpeedSub: 'tok/s',
+    metricSpeedTip: '近 {n} 轮综合吞吐估算（含思考与首字延迟）',
+    metricSpeedEmptyTip: '暂无足够样本用于速率估算',
     metricCache: '缓存命中',
     metricCacheShort: '缓存',
     metricCacheSub: '前缀复用',
@@ -201,6 +213,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     execRole: 'Exec',
     quotaLabel: 'Quota',
     quotaReset: 'Resets {time}',
+    quotaFullTip: '{win} window quota {pct}% · {reset}',
     compactLimit: 'Compact Limit',
     beforeCompact: '{n} before compact',
     beforeCompactShort: '{n} left',
@@ -230,6 +243,11 @@ export const MESSAGES: Record<Locale, Messages> = {
     metricTurnsVal: '{n}',
     metricStepsSub: '{n} steps',
     metricStepsSubShort: '{n} stp',
+    metricSpeed: 'Speed',
+    metricSpeedShort: 'Speed',
+    metricSpeedSub: 'tok/s',
+    metricSpeedTip: 'Estimated throughput over last {n} turns (incl. thinking & TTFT)',
+    metricSpeedEmptyTip: 'Not enough recent turns to estimate speed',
     metricCache: 'Cache Hit',
     metricCacheShort: 'Cache',
     metricCacheSub: 'Prefix cache',

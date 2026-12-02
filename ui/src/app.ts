@@ -39,6 +39,8 @@ interface OrchestratorInfo {
 interface QuotaInfo {
   remainingPct: number;
   resetTime: string;
+  window?: '5h' | '24h' | '7d' | '';
+  remainingSec?: number;
 }
 
 interface Breakdown {
@@ -84,6 +86,8 @@ interface ActiveStats extends ConversationSummary {
   outputTokens: number;
   cacheHitRate: number;
   totalOutputTokens: number;
+  outputTokPerSec?: number | null;
+  speedSampleCount?: number;
   orchestrator?: OrchestratorInfo;
   quota?: QuotaInfo | null;
   transcriptPath?: string;
@@ -113,7 +117,7 @@ interface RenderedChartPoint {
   turn: TurnStat;
 }
 
-const app = new App({ name: 'Context Telemetry', version: '2.2.1' }, {});
+const app = new App({ name: 'Context Telemetry', version: '2.3.0' }, {});
 
 const RANGE_ORDER: ChartRange[] = ['auto', 'cycle', '50', 'all'];
 
@@ -168,6 +172,24 @@ function fmtLocalHHMM(iso: string): string {
   if (Number.isNaN(d.getTime())) return '';
   const pad = (x: number) => String(x).padStart(2, '0');
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function fmtResetDateTime(iso: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (x: number) => String(x).padStart(2, '0');
+  return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function fmtCountdown(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const days = Math.floor(s / 86400);
+  const hours = Math.floor((s % 86400) / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  if (hours > 0) return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  return `${mins}m`;
 }
 
 function escapeHtml(s: string): string {
@@ -389,10 +411,28 @@ function renderModelStrip(active: ActiveStats): string {
   const orch = active.orchestrator;
   const quotaHtml = active.quota
     ? (() => {
-        const hhmm = fmtLocalHHMM(active.quota.resetTime);
-        const resetFull = hhmm ? ` · ${fmtMsg(m.quotaReset, { time: hhmm })}` : '';
-        const resetShort = hhmm ? ` · ↻${hhmm}` : '';
-        return `<span class="quota-chip mono" title="${escapeHtml(m.quotaLabel)}">${escapeHtml(m.quotaLabel)} ${active.quota.remainingPct.toFixed(0)}%<span class="lbl-full">${escapeHtml(resetFull)}</span><span class="lbl-short">${escapeHtml(resetShort)}</span></span>`;
+        const q = active.quota;
+        const winTag = q.window || '';
+        const winPrefix = winTag ? `${winTag} ` : '';
+        const pctStr = `${q.remainingPct.toFixed(0)}%`;
+        let fullReset = '';
+        let shortReset = '';
+        if (winTag === '7d') {
+          const dt = fmtResetDateTime(q.resetTime);
+          fullReset = dt ? fmtMsg(m.quotaReset, { time: dt }) : '';
+          shortReset = q.remainingSec ? `↻${fmtCountdown(q.remainingSec)}` : '';
+        } else {
+          const hhmm = fmtLocalHHMM(q.resetTime);
+          fullReset = hhmm ? fmtMsg(m.quotaReset, { time: hhmm }) : '';
+          shortReset = hhmm ? `↻${hhmm}` : '';
+        }
+        const toneCls = q.remainingPct <= 5 ? ' quota-danger' : q.remainingPct <= 20 ? ' quota-warn' : '';
+        const tipTxt = fmtMsg(m.quotaFullTip, {
+          win: winTag || m.quotaLabel,
+          pct: q.remainingPct.toFixed(1),
+          reset: fullReset || '-',
+        });
+        return `<span class="quota-chip mono${toneCls}" title="${escapeHtml(tipTxt)}"><span class="q-wide">${escapeHtml(winPrefix)}${escapeHtml(m.quotaLabel)} ${pctStr}${fullReset ? ` · ${escapeHtml(fullReset)}` : ''}</span><span class="q-narrow">${escapeHtml(winPrefix)}${pctStr}${shortReset ? ` · ${escapeHtml(shortReset)}` : ''}</span><span class="q-mini">${escapeHtml(winPrefix)}${pctStr}</span></span>`;
       })()
     : '';
 
@@ -734,6 +774,11 @@ function render(force: boolean = false): void {
               <span class="m-k">${escapeHtml(m.metricTurns)}</span>
               <span class="m-v mono">${escapeHtml(fmtMsg(m.metricTurnsVal, { n: active.turnCount }))}</span>
               <span class="m-sub mono"><span class="lbl-full">${escapeHtml(fmtMsg(m.metricStepsSub, { n: active.stepCount }))}</span><span class="lbl-short">${escapeHtml(fmtMsg(m.metricStepsSubShort, { n: active.stepCount }))}</span></span>
+            </div>
+            <div class="m-cell" title="${escapeHtml(active.outputTokPerSec != null ? fmtMsg(m.metricSpeedTip, { n: active.speedSampleCount || 1 }) : m.metricSpeedEmptyTip)}">
+              <span class="m-k"><span class="lbl-full">${escapeHtml(m.metricSpeed)}</span><span class="lbl-short">${escapeHtml(m.metricSpeedShort)}</span></span>
+              <span class="m-v mono">${active.outputTokPerSec != null ? `~${Math.round(active.outputTokPerSec)}` : '—'}</span>
+              <span class="m-sub mono">${active.outputTokPerSec != null ? escapeHtml(m.metricSpeedSub) : ''}</span>
             </div>
             <div class="m-cell">
               <span class="m-k"><span class="lbl-full">${escapeHtml(m.metricCache)}</span><span class="lbl-short">${escapeHtml(m.metricCacheShort)}</span></span>

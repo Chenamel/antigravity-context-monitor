@@ -42,6 +42,8 @@ const html = `<!DOCTYPE html>
       margin: 0 auto;
     }
     .lbl-short { display: none; }
+    .q-wide { display: inline; }
+    .q-narrow, .q-mini { display: none; }
     .main-grid {
       display: flex;
       flex-direction: column;
@@ -324,6 +326,16 @@ const html = `<!DOCTYPE html>
       color: var(--color-text-secondary, #6b7280);
       font-size: 10.5px;
     }
+    .quota-chip.quota-warn {
+      color: #d97706;
+      border-color: rgba(245, 158, 11, 0.4);
+      background: rgba(245, 158, 11, 0.1);
+    }
+    .quota-chip.quota-danger {
+      color: #dc2626;
+      border-color: rgba(239, 68, 68, 0.45);
+      background: rgba(239, 68, 68, 0.1);
+    }
     .orch-flow {
       display: inline-flex;
       align-items: center;
@@ -453,7 +465,7 @@ const html = `<!DOCTYPE html>
     .tile-pct { font-size: 10.5px; font-weight: 400; color: var(--color-text-secondary, #6b7280); }
     .metrics-strip {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 6px;
       padding: 7px 0;
       border-top: 1px solid var(--color-border-primary, #e5e7eb);
@@ -659,11 +671,21 @@ const html = `<!DOCTYPE html>
     .mini-fill.tone-warn { background: #d97706; }
     .mini-fill.tone-danger { background: #dc2626; }
 
+    /* Responsive 2x2 metrics grid on narrower side panes */
+    @media (max-width: 339px) {
+      .metrics-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px 10px;
+      }
+    }
+
     /* Narrow Side Pane (English & Chinese safe) */
     @media (max-width: 315px) {
       .cap-label { display: none; }
       .lbl-full { display: none; }
       .lbl-short { display: inline; }
+      .q-wide, .q-mini { display: none; }
+      .q-narrow { display: inline; }
       .chart-legend { display: none; }
       .mode-pill, .act-btn, .log-btn { padding: 3px 6px; font-size: 11px; }
     }
@@ -675,6 +697,8 @@ const html = `<!DOCTYPE html>
       .panel { padding: 8px 9px; border-radius: 8px; }
       .gauge-used { font-size: 18px; }
       .gauge-pct { font-size: 15px; }
+      .q-wide, .q-narrow { display: none; }
+      .q-mini { display: inline; }
       .tiles-grid { grid-template-columns: 1fr; gap: 4px; }
       .tile {
         display: flex;

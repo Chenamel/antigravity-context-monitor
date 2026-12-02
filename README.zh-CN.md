@@ -44,7 +44,7 @@ Antigravity CLI 原生提供了 `/context` 命令，但桌面端与 IDE 界面�
 - **全自动模型规格与压缩阈值识别**：自动识别 Gemini 4 / 3.8（`1M` 窗口 / 约 `500K` 自动压缩）、Claude 5.5（`1M / 500K`）、旧版 Claude（`200K / 160K`）与 GPT-OSS（`128K / 100K`），并在实测 token 超出静态预设时自动向上校准。
 - **压缩后即时回落**：执行 `/compact` 生成 `CHECKPOINT` 后，无需等下一轮模型响应即可立刻看到上下文用量回落及曲线下降点。
 - **编排器（Orchestrator）双模型感知**：准确识别规划 / 执行阶段切换（`编排器 · 规划` / `编排器 · 执行`），展示规划模型 → 执行模型流转，并在折线图上区分同族与跨分词器模型切换点。
-- **模型额度与缓存遥测**：读取本地语言服务的剩余额度及重置时间，同步展示前缀缓存命中率与历史自动压缩次数。
+- **分周期额度与生成速率遥测**：自动识别当前生效的 **`5h` / `24h` / `7d`** 额度周期与重置倒计时（低额度自动变色提醒），并估算最近 5 轮综合吞吐速率（`~tok/s`），同步展示缓存命中率与历史压缩次数。
 - **可交互上下文增长曲线**：
   - **轮次范围切换**：支持 **`自动`**（长对话自动聚焦当前压缩周期，避免几百轮挤成一团）、**`本周期`**、**`近50`** 与 **`全部`** 四档视图，带左右滑入过渡动画；
   - **顶部无遮挡悬浮提示**：鼠标划过曲线时在图表上方外侧平滑显示对应轮次、token 占用、所属模型及压缩/切换标记，不遮挡曲线本身。
@@ -66,16 +66,16 @@ Antigravity CLI 原生提供了 `/context` 命令，但桌面端与 IDE 界面�
 
 ### 方式一：下载 Release 安装包（推荐，无需 Git）
 
-1. 前往 [**Releases 页面**](https://github.com/Chenamel/antigravity-context-monitor/releases/latest) 下载 **`antigravity-context-monitor-v2.2.1.zip`** 并解压。
+1. 前往 [**Releases 页面**](https://github.com/Chenamel/antigravity-context-monitor/releases/latest) 下载 **`antigravity-context-monitor-v2.3.0.zip`** 并解压。
 2. 运行对应系统的一键安装脚本：
    - **Windows (PowerShell)**：
      ```powershell
-     cd antigravity-context-monitor-v2.2.1
+     cd antigravity-context-monitor-v2.3.0
      .\scripts\install.ps1
      ```
    - **macOS / Linux**：
      ```bash
-     cd antigravity-context-monitor-v2.2.1
+     cd antigravity-context-monitor-v2.3.0
      chmod +x scripts/install.sh
      ./scripts/install.sh
      ```

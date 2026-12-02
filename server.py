@@ -5,6 +5,7 @@ import glob
 import hashlib
 import json
 import os
+import statistics
 import sys
 import time
 import urllib.request
@@ -194,6 +195,29 @@ def estimate_tokens_from_chars(chars: int) -> int:
     return max(0, int(round(chars / 3.0)))
 
 
+def _parse_iso_ts(raw: str) -> float:
+    if not raw:
+        return 0.0
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+    except Exception:
+        return 0.0
+
+
+def classify_quota_window(reset_time: str, now_ts: float | None = None) -> tuple[str, int]:
+    """Infer active quota window ('5h', '24h', '7d') from resetTime - now."""
+    reset_ts = _parse_iso_ts(reset_time)
+    if reset_ts <= 0:
+        return ("", 0)
+    cur_ts = now_ts if now_ts is not None else time.time()
+    rem_sec = max(0, int(round(reset_ts - cur_ts)))
+    if rem_sec <= 19800:
+        return ("5h", rem_sec)
+    if rem_sec <= 93600:
+        return ("24h", rem_sec)
+    return ("7d", rem_sec)
+
+
 def model_family(model_id: str) -> str:
     mid = (model_id or "").lower()
     if "claude" in mid:
@@ -258,6 +282,9 @@ def _new_parse_state() -> dict:
         "executor_model": "",
         "compacted_since_last_turn": False,
         "checkpoint_summary_chars": 0,
+        "last_planner_ts": 0.0,
+        "last_planner_out": 0,
+        "speed_samples": [],
     }
 
 
@@ -272,6 +299,7 @@ def _apply_line(state: dict, raw_line: bytes) -> None:
 
     state["step_count"] += 1
     etype = entry.get("type")
+    entry_ts = _parse_iso_ts(entry.get("created_at") or "")
     content = entry.get("content", "")
     clen = len(content) if isinstance(content, str) else len(json.dumps(content))
 
@@ -283,6 +311,8 @@ def _apply_line(state: dict, raw_line: bytes) -> None:
         state["tool_io_chars"] = 0.0
         state["compacted_since_last_turn"] = True
         state["checkpoint_summary_chars"] = clen
+        state["last_planner_ts"] = 0.0
+        state["last_planner_out"] = 0
         return
 
     if not state["first_user"] and etype == "USER_INPUT":
@@ -291,6 +321,8 @@ def _apply_line(state: dict, raw_line: bytes) -> None:
 
     if etype == "USER_INPUT":
         state["msg_chars"] += clen
+        state["last_planner_ts"] = 0.0
+        state["last_planner_out"] = 0
         text = content if isinstance(content, str) else ""
         if "USER_SETTINGS_CHANGE" in text and "Model Selection" in text:
             state["orchestrator_active"] = False
@@ -302,6 +334,15 @@ def _apply_line(state: dict, raw_line: bytes) -> None:
         return
 
     if etype in ("GENERIC", "SYSTEM_MESSAGE"):
+        if state["last_planner_ts"] > 0 and entry_ts > 0:
+            dt = entry_ts - state["last_planner_ts"]
+            if state["last_planner_out"] >= 120 and 1.0 <= dt <= 60.0:
+                state["speed_samples"].append(round(state["last_planner_out"] / dt, 1))
+                if len(state["speed_samples"]) > 10:
+                    state["speed_samples"] = state["speed_samples"][-10:]
+        state["last_planner_ts"] = 0.0
+        state["last_planner_out"] = 0
+
         text = content if isinstance(content, str) else ""
         is_plan_off = (
             (etype == "SYSTEM_MESSAGE" and "Plan mode is off: this turn runs on the execution model" in text)
@@ -350,6 +391,8 @@ def _apply_line(state: dict, raw_line: bytes) -> None:
         out = int(entry.get("output_tokens") or 0)
         state["compacted_since_last_turn"] = False
         state["checkpoint_summary_chars"] = 0
+        state["last_planner_ts"] = entry_ts if (entry_ts > 0 and out > 0) else 0.0
+        state["last_planner_out"] = out if (entry_ts > 0 and out > 0) else 0
         state["total_output"] += out
         tot = inp + cache
         state["last_turn_ctx"] = tot
@@ -673,11 +716,17 @@ def build_session_view(
             }
             for idx in range(total_n - 1, recent_start - 1, -1)
         ]
+        recent_spd = state["speed_samples"][-5:]
+        view["outputTokPerSec"] = round(statistics.median(recent_spd), 1) if recent_spd else None
+        view["speedSampleCount"] = len(recent_spd)
         q_raw = quotas.get(model_id) or quotas.get(model_id.lower())
         if q_raw:
+            q_win, q_rem = classify_quota_window(q_raw["resetTime"])
             view["quota"] = {
                 "remainingPct": round(q_raw["remainingFraction"] * 100, 1),
                 "resetTime": q_raw["resetTime"],
+                "window": q_win,
+                "remainingSec": q_rem,
             }
         else:
             view["quota"] = None
@@ -787,7 +836,7 @@ def collect_stats(conversation_id: str | None = None, chart_range: str = "auto")
             running_other = None
 
     quota_rev = (
-        str(active["quota"]["remainingPct"])
+        f"{active['quota']['remainingPct']}:{active['quota'].get('window', '')}"
         if (active and active.get("quota"))
         else ""
     )
@@ -799,6 +848,7 @@ def collect_stats(conversation_id: str | None = None, chart_range: str = "auto")
         active["model"] if active else "",
         active["orchestrator"]["phase"] if active else "",
         str(int(active.get("compactedPending", False))) if active else "0",
+        str(active.get("outputTokPerSec") or "") if active else "",
         quota_rev,
         chart_range,
     ] + [
@@ -856,7 +906,7 @@ def handle_request(msg: dict) -> dict | None:
             "result": {
                 "protocolVersion": proto,
                 "capabilities": {"tools": {}, "resources": {}},
-                "serverInfo": {"name": "context-monitor", "version": "2.2.1"},
+                "serverInfo": {"name": "context-monitor", "version": "2.3.0"},
             },
         }
 
