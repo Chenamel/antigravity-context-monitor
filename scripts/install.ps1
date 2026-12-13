@@ -1,15 +1,31 @@
+param(
+    [string]$TargetDir = ""
+)
+
 $ErrorActionPreference = "Stop"
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-$PluginDir = Join-Path $env:USERPROFILE ".gemini\config\plugins\context-monitor"
+if ([string]::IsNullOrWhiteSpace($TargetDir)) {
+    if (-not [string]::IsNullOrWhiteSpace($env:ANTIGRAVITY_PLUGIN_DIR)) {
+        $PluginDir = $env:ANTIGRAVITY_PLUGIN_DIR
+    } else {
+        $PluginDir = Join-Path $env:USERPROFILE ".gemini\config\plugins\context-monitor"
+    }
+} else {
+    $PluginDir = $TargetDir
+}
 
 New-Item -ItemType Directory -Force -Path $PluginDir | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $PluginDir "assets") | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $PluginDir "context_monitor") | Out-Null
 
 Copy-Item -Force (Join-Path $RepoRoot "plugin.json") (Join-Path $PluginDir "plugin.json")
 Copy-Item -Force (Join-Path $RepoRoot "server.py") (Join-Path $PluginDir "server.py")
 Copy-Item -Force (Join-Path $RepoRoot "app.html") (Join-Path $PluginDir "app.html")
 Copy-Item -Force (Join-Path $RepoRoot "assets\logo.svg") (Join-Path $PluginDir "assets\logo.svg")
+Get-ChildItem -Path (Join-Path $RepoRoot "context_monitor") -Filter "*.py" | ForEach-Object {
+    Copy-Item -Force $_.FullName (Join-Path $PluginDir ("context_monitor\" + $_.Name))
+}
 
 $PythonCmd = "python"
 if (-not (Get-Command $PythonCmd -ErrorAction SilentlyContinue)) {

@@ -19,11 +19,12 @@ export interface Messages {
   orchPlan: string;
   orchExec: string;
   orchSingle: string;
-  planRole: string;
-  execRole: string;
   quotaLabel: string;
   quotaReset: string;
   quotaFullTip: string;
+  quotaResetSyncWide: string;
+  quotaResetSyncNarrow: string;
+  quotaResetSyncTip: string;
   compactLimit: string;
   beforeCompact: string;
   beforeCompactShort: string;
@@ -52,7 +53,6 @@ export interface Messages {
   metricTurns: string;
   metricTurnsVal: string;
   metricStepsSub: string;
-  metricStepsSubShort: string;
   metricSpeed: string;
   metricSpeedShort: string;
   metricSpeedSub: string;
@@ -61,12 +61,10 @@ export interface Messages {
   metricCache: string;
   metricCacheShort: string;
   metricCacheSub: string;
-  metricCacheSubShort: string;
   metricCompactions: string;
   metricCompactionsShort: string;
   metricCompactionsVal: string;
   metricPeakSub: string;
-  metricLastSub: string;
   rangeAuto: string;
   rangeCycle: string;
   range50: string;
@@ -81,18 +79,38 @@ export interface Messages {
   chartT1: string;
   chartPeak: string;
   chartTn: string;
-  chartLimitLine: string;
-  chartCompactMark: string;
-  chartSwitchMark: string;
   runningOtherToast: string;
   switchAction: string;
   recentSessions: string;
-  stateRunning: string;
-  stateOpen: string;
   sessionFallback: string;
   switchSessionTip: string;
-  turnsCount: string;
   turnsCountShort: string;
+  digestBtn: string;
+  digestTip: string;
+  digestCopied: string;
+  etaTurns: string;
+  etaTurnsShort: string;
+  etaImminent: string;
+  etaImminentShort: string;
+  xrayTitle: string;
+  xraySummary: string;
+  xrayTopTools: string;
+  xrayTopSpikes: string;
+  xrayCacheDrops: string;
+  xrayTruncTag: string;
+  xrayMediaTag: string;
+  xrayCallsFmt: string;
+  xrayNoIssues: string;
+  xrayCauseFamily: string;
+  xrayCauseModel: string;
+  xrayCausePrefix: string;
+  quotaMatrixTitle: string;
+  quotaMatrixShort: string;
+  quotaActiveTag: string;
+  quotaExhaustedTag: string;
+  quotaBurnFmt: string;
+  subagentsTitle: string;
+  subagentsRollup: string;
 }
 
 export const MESSAGES: Record<Locale, Messages> = {
@@ -115,11 +133,12 @@ export const MESSAGES: Record<Locale, Messages> = {
     orchPlan: '编排器 · 规划',
     orchExec: '编排器 · 执行',
     orchSingle: '编排器',
-    planRole: '规划',
-    execRole: '执行',
     quotaLabel: '额度',
     quotaReset: '{time} 重置',
     quotaFullTip: '{win} 周期剩余额度 {pct}% · {reset}',
+    quotaResetSyncWide: '额度已重置 · 同步中',
+    quotaResetSyncNarrow: '已重置 · 同步中',
+    quotaResetSyncTip: '{win} 周期已于 {time} 重置，等待 Antigravity 同步最新额度（上次：{pct}%）',
     compactLimit: '压缩阈值',
     beforeCompact: '压缩前剩余 {n}',
     beforeCompactShort: '余 {n}',
@@ -148,7 +167,6 @@ export const MESSAGES: Record<Locale, Messages> = {
     metricTurns: '对话轮次',
     metricTurnsVal: '{n} 轮',
     metricStepsSub: '{n} 步',
-    metricStepsSubShort: '{n} 步',
     metricSpeed: '生成速率',
     metricSpeedShort: '速率',
     metricSpeedSub: 'tok/s',
@@ -157,12 +175,10 @@ export const MESSAGES: Record<Locale, Messages> = {
     metricCache: '缓存命中',
     metricCacheShort: '缓存',
     metricCacheSub: '前缀复用',
-    metricCacheSubShort: '命中',
     metricCompactions: '上下文压缩',
     metricCompactionsShort: '压缩',
     metricCompactionsVal: '{n} 次',
     metricPeakSub: '峰值 {n}',
-    metricLastSub: '上次 {n}',
     rangeAuto: '自动',
     rangeCycle: '本周期',
     range50: '近50',
@@ -177,18 +193,38 @@ export const MESSAGES: Record<Locale, Messages> = {
     chartT1: 'T{t} · {n}',
     chartPeak: '区间峰值 {n}',
     chartTn: 'T{t} · {n}',
-    chartLimitLine: '压缩线 {n}',
-    chartCompactMark: '上下文压缩点',
-    chartSwitchMark: '模型切换: {model}',
     runningOtherToast: '{title} 正在运行',
     switchAction: '切换',
     recentSessions: '近期会话',
-    stateRunning: '运行中',
-    stateOpen: '打开中',
     sessionFallback: '会话 {id}',
     switchSessionTip: '点击切换查看其他会话',
-    turnsCount: '{n} 轮',
     turnsCountShort: '{n} 轮',
+    digestBtn: '体检摘要',
+    digestTip: '复制零隐私 Markdown 诊断摘要',
+    digestCopied: '已复制',
+    etaTurns: '距压缩约剩 {n} 轮 (+{delta}/轮)',
+    etaTurnsShort: '~{n} 轮压缩',
+    etaImminent: '即将触发自动压缩',
+    etaImminentShort: '即将压缩',
+    xrayTitle: '上下文 X 光机',
+    xraySummary: '{tools} 工具 · {spikes} 暴涨 · {drops} 缓存告警',
+    xrayTopTools: '本周期 Top 工具体量',
+    xrayTopSpikes: '单轮暴涨 Top 元凶',
+    xrayCacheDrops: '缓存命中骤降告警',
+    xrayTruncTag: '截断',
+    xrayMediaTag: '多模态',
+    xrayCallsFmt: '{n}次',
+    xrayNoIssues: '本周期暂无异常膨胀或缓存骤降',
+    xrayCauseFamily: '跨模型族切换',
+    xrayCauseModel: '同族切模型',
+    xrayCausePrefix: '前缀缓存失效',
+    quotaMatrixTitle: '全模型池额度矩阵',
+    quotaMatrixShort: '额度矩阵',
+    quotaActiveTag: '当前',
+    quotaExhaustedTag: '已耗尽',
+    quotaBurnFmt: '{delta}% / {min}m',
+    subagentsTitle: '子代理血缘与合计消耗',
+    subagentsRollup: '{count} 个子代理 · 合计 {turns} 轮 · 输出 {out}',
   },
   en: {
     docTitle: 'Context Telemetry',
@@ -196,10 +232,10 @@ export const MESSAGES: Record<Locale, Messages> = {
     noTranscripts: 'No conversation transcripts found',
     waitingTurns: 'Waiting for first model response…',
     modeAuto: 'Auto',
-    modeAutoTip: 'Automatically follows the running or latest active session',
+    modeAutoTip: 'Follows running or latest active session',
     modePinned: 'Pinned · Resume',
     modePinnedShort: 'Pinned',
-    modePinnedTip: 'Pinned to selected session · Click to resume auto-tracking',
+    modePinnedTip: 'Pinned to session · Click to resume auto',
     syncLive: 'Live',
     syncPaused: 'Paused',
     syncLiveTip: 'Auto-sync every 2s · Click to pause',
@@ -209,11 +245,12 @@ export const MESSAGES: Record<Locale, Messages> = {
     orchPlan: 'Orchestrator · Plan',
     orchExec: 'Orchestrator · Execute',
     orchSingle: 'Orchestrator',
-    planRole: 'Plan',
-    execRole: 'Exec',
     quotaLabel: 'Quota',
     quotaReset: 'Resets {time}',
     quotaFullTip: '{win} window quota {pct}% · {reset}',
+    quotaResetSyncWide: 'Quota reset · Syncing',
+    quotaResetSyncNarrow: 'Reset · Syncing',
+    quotaResetSyncTip: '{win} window reset at {time}; awaiting Antigravity sync (last: {pct}%)',
     compactLimit: 'Compact Limit',
     beforeCompact: '{n} before compact',
     beforeCompactShort: '{n} left',
@@ -221,11 +258,11 @@ export const MESSAGES: Record<Locale, Messages> = {
     overCompactShort: '+{n} over',
     windowShare: 'Window {win} · {pct}%',
     windowShareShort: '{win} ({pct}%)',
-    highUsageTip: 'Near auto-compact limit — run /compact to summarize.',
+    highUsageTip: 'Near auto-compact limit — run /compact.',
     compactBtn: 'Copy /compact',
     compactSent: 'Copied',
     openLogBtn: 'Log',
-    openLogTip: 'Open raw transcript log in side pane',
+    openLogTip: 'Open raw transcript log',
     logDrawerTitle: 'Recent Trajectory Log',
     copyPathBtn: 'Copy path',
     copiedPath: 'Copied',
@@ -242,21 +279,18 @@ export const MESSAGES: Record<Locale, Messages> = {
     metricTurns: 'Turns',
     metricTurnsVal: '{n}',
     metricStepsSub: '{n} steps',
-    metricStepsSubShort: '{n} stp',
     metricSpeed: 'Speed',
     metricSpeedShort: 'Speed',
     metricSpeedSub: 'tok/s',
-    metricSpeedTip: 'Estimated throughput over last {n} turns (incl. thinking & TTFT)',
-    metricSpeedEmptyTip: 'Not enough recent turns to estimate speed',
+    metricSpeedTip: 'Throughput over last {n} turns (incl. thinking & TTFT)',
+    metricSpeedEmptyTip: 'Not enough turns to estimate speed',
     metricCache: 'Cache Hit',
     metricCacheShort: 'Cache',
     metricCacheSub: 'Prefix cache',
-    metricCacheSubShort: 'Hit',
     metricCompactions: 'Compactions',
     metricCompactionsShort: 'Compacts',
     metricCompactionsVal: '{n}',
     metricPeakSub: 'Peak {n}',
-    metricLastSub: 'Last {n}',
     rangeAuto: 'Auto',
     rangeCycle: 'Cycle',
     range50: '50',
@@ -271,29 +305,47 @@ export const MESSAGES: Record<Locale, Messages> = {
     chartT1: 'T{t} · {n}',
     chartPeak: 'Peak {n}',
     chartTn: 'T{t} · {n}',
-    chartLimitLine: 'Limit {n}',
-    chartCompactMark: 'Compaction checkpoint',
-    chartSwitchMark: 'Model switch: {model}',
     runningOtherToast: '{title} is running',
     switchAction: 'Switch',
     recentSessions: 'Recent Sessions',
-    stateRunning: 'Running',
-    stateOpen: 'Open',
     sessionFallback: 'Session {id}',
     switchSessionTip: 'Switch inspected session',
-    turnsCount: '{n} turns',
     turnsCountShort: '{n}t',
+    digestBtn: 'Digest',
+    digestTip: 'Copy privacy-safe Markdown diagnostics',
+    digestCopied: 'Copied',
+    etaTurns: 'Compact in ~{n}t (+{delta}/t)',
+    etaTurnsShort: '~{n}t ETA',
+    etaImminent: 'Auto-compact imminent',
+    etaImminentShort: 'Compact soon',
+    xrayTitle: 'Context X-Ray',
+    xraySummary: '{tools} tools · {spikes} spikes · {drops} alerts',
+    xrayTopTools: 'Cycle Top Tool Volume',
+    xrayTopSpikes: 'Top Turn Spikes',
+    xrayCacheDrops: 'Cache Drop Alerts',
+    xrayTruncTag: 'trunc',
+    xrayMediaTag: 'media',
+    xrayCallsFmt: '{n}×',
+    xrayNoIssues: 'No abnormal spikes or cache drops',
+    xrayCauseFamily: 'Cross-family switch',
+    xrayCauseModel: 'Model switch',
+    xrayCausePrefix: 'Prefix invalidation',
+    quotaMatrixTitle: 'All-Model Quota Matrix',
+    quotaMatrixShort: 'Quota',
+    quotaActiveTag: 'Active',
+    quotaExhaustedTag: 'Empty',
+    quotaBurnFmt: '{delta}% / {min}m',
+    subagentsTitle: 'Subagent Lineage & Rollup',
+    subagentsRollup: '{count} subagents · {turns} turns · {out} out',
   },
 };
 
 export function resolveLocale(hostLocale?: string): Locale {
-  const candidate =
+  const c =
     hostLocale ||
-    (typeof navigator !== 'undefined'
-      ? navigator.languages?.[0] || navigator.language
-      : '') ||
+    (typeof navigator !== 'undefined' ? navigator.languages?.[0] || navigator.language : '') ||
     'en';
-  return candidate.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
+  return c.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
 }
 
 export function fmtMsg(template: string, vars: Record<string, string | number>): string {

@@ -1,1053 +1,450 @@
 import {
-  App,
+  buildMarkdownDigest,
+  copyTextToClipboard,
+  escapeHtml as E,
+  fmtCountdownSec,
+  fmtK,
+  fmtLocalHHMM,
+  fmtPct,
+  fmtResetDateTime,
+  shortModel,
+  toneClass,
+} from './format';
+import { fmtMsg as F, Locale, MESSAGES, resolveLocale } from './i18n';
+import {
   applyDocumentTheme,
+  applyHostFonts,
   applyHostStyleVariables,
-} from '@modelcontextprotocol/ext-apps';
-import { z } from 'zod';
-import { fmtMsg, MESSAGES, resolveLocale, type Locale, type Messages } from './i18n';
+  CallToolResult,
+  HostContext,
+  McpAppClient,
+} from './mcp_client';
+import { ActiveStats, ChartRange, MonitorPayload, QuotaMatrix, TurnStat } from './types';
 
-type ChartRange = 'auto' | 'cycle' | '50' | 'all';
-
-interface TurnStat {
-  turnIndex: number;
-  step: number;
-  modelLabel: string;
-  totalContext: number;
-  compacted?: number;
-  isCompactPoint?: boolean;
-  modelSwitch?: boolean;
-  familySwitch?: boolean;
-}
-
-interface ChartWindow {
-  mode: string;
-  resolved: string;
-  startTurn: number;
-  endTurn: number;
-  totalTurns: number;
-}
-
-interface OrchestratorInfo {
-  active: boolean;
-  phase: 'plan' | 'execute' | 'single';
-  plannerModel: string;
-  plannerLabel: string;
-  executorModel: string;
-  executorLabel: string;
-}
-
-interface QuotaInfo {
-  remainingPct: number;
-  resetTime: string;
-  window?: '5h' | '24h' | '7d' | '';
-  remainingSec?: number;
-}
-
-interface Breakdown {
-  systemPrompt: number;
-  toolDefs: number;
-  messages: number;
-  toolIo: number;
-}
-
-interface ConversationSummary {
-  conversationId: string;
-  fallbackId: string;
-  title: string;
-  isOpen?: boolean;
-  runState: string;
-  model: string;
-  modelLabel: string;
-  currentContextTokens: number;
-  compactThreshold: number;
-  turnCount: number;
-  mtime: number;
-}
-
-interface RecentTurnStat {
-  turnIndex: number;
-  step: number;
-  modelLabel: string;
-  input: number;
-  cache: number;
-  output: number;
-  totalContext: number;
-}
-
-interface ActiveStats extends ConversationSummary {
-  windowTokens: number;
-  stepCount: number;
-  checkpointCount: number;
-  lastCompactBefore: number;
-  peakContextTokens: number;
-  firstTurnTokens: number;
-  inputTokens: number;
-  cacheReadTokens: number;
-  outputTokens: number;
-  cacheHitRate: number;
-  totalOutputTokens: number;
-  outputTokPerSec?: number | null;
-  speedSampleCount?: number;
-  orchestrator?: OrchestratorInfo;
-  quota?: QuotaInfo | null;
-  transcriptPath?: string;
-  transcriptUri?: string;
-  breakdown: Breakdown;
-  turns: TurnStat[];
-  recentTurns?: RecentTurnStat[];
-  chartWindow?: ChartWindow;
-}
-
-interface RunningOther {
-  conversationId: string;
-  fallbackId: string;
-  title: string;
-}
-
-interface MonitorPayload {
-  revision?: string;
-  active: ActiveStats | null;
-  conversations: ConversationSummary[];
-  runningOther?: RunningOther | null;
-}
-
-interface RenderedChartPoint {
+interface Pt {
   x: number;
   y: number;
   turn: TurnStat;
 }
 
-const app = new App({ name: 'Context Telemetry', version: '2.3.0' }, {});
-
-const RANGE_ORDER: ChartRange[] = ['auto', 'cycle', '50', 'all'];
-
-let locale: Locale = resolveLocale();
-let latestData: MonitorPayload | null = null;
+const app = new McpAppClient({ name: 'Context Telemetry', version: '3.0.0' }, {});
+let data: MonitorPayload | null = null;
 let pinnedCid: string | null = null;
 let chartRange: ChartRange = 'auto';
-let chartSlideDir: 'left' | 'right' | '' = '';
-let autoRefresh = true;
-let switcherOpen = false;
-let logDrawerOpen = false;
-let pathCopied = false;
-let compactSentRecently = false;
-let pollTimer: number | null = null;
+let autoSync = true;
+let swOpen = false;
+let logOpen = false;
+let xrayOpen = typeof window !== 'undefined' ? window.innerWidth >= 900 : false;
+let qmOpen = typeof window !== 'undefined' ? window.innerWidth >= 680 : false;
+let xrUser = false;
+let qmUser = false;
+let canMsg = false;
 let inFlight = false;
-let lastUpdatedStr = '--:--:--';
-let lastRenderedKey = '';
-let renderedChartPts: RenderedChartPoint[] = [];
+let lastSync = '';
+let locale: Locale = resolveLocale();
+let pts: Pt[] = [];
+let hoverIdx: number | null = null;
+let mounted = false;
+const sigs: Record<string, string> = {};
 
-const CHART_W = 340;
-const CHART_H = 72;
+const T = () => MESSAGES[locale];
+const $ = (id: string) => document.getElementById(id);
+const L = (a: string, b: string) => `<span class="lf">${E(a)}</span><span class="ls">${E(b)}</span>`;
+const dotCls = (run?: string, open?: boolean) => (run === 'RUN_STATE_RUNNING' ? 'running' : open ? 'open' : '');
 
-function t(): Messages {
-  return MESSAGES[locale];
-}
-
-function syncDocumentLocale(): void {
-  document.documentElement.lang = locale;
-  document.title = t().docTitle;
-}
-
-function fmtK(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2).replace(/\.?0+$/, '')}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
-  return String(n);
-}
-
-function fmtPct(n: number): string {
-  if (n > 0 && n < 0.1) return '<0.1%';
-  return `${n.toFixed(1)}%`;
-}
-
-function fmtTimeNow(): string {
+function nowStr(): string {
   const d = new Date();
-  const pad = (x: number) => String(x).padStart(2, '0');
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');
 }
 
-function fmtLocalHHMM(iso: string): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const pad = (x: number) => String(x).padStart(2, '0');
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function fmtResetDateTime(iso: string): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const pad = (x: number) => String(x).padStart(2, '0');
-  return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function fmtCountdown(sec: number): string {
-  const s = Math.max(0, Math.floor(sec));
-  const days = Math.floor(s / 86400);
-  const hours = Math.floor((s % 86400) / 3600);
-  const mins = Math.floor((s % 3600) / 60);
-  if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
-  if (hours > 0) return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
-  return `${mins}m`;
-}
-
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function toneClass(pct: number): string {
-  if (pct >= 88) return 'tone-danger';
-  if (pct >= 68) return 'tone-warn';
-  return 'tone-ok';
-}
-
-function shortModel(label: string): string {
-  return label
-    .replace('Gemini ', 'G')
-    .replace('Claude ', 'C.')
-    .replace('Hydrogen', 'Hy')
-    .replace('Orchestrator', 'Orch');
-}
-
-function sessionTitle(item: { title?: string; fallbackId: string }): string {
-  return item.title && item.title.trim()
-    ? item.title
-    : fmtMsg(t().sessionFallback, { id: item.fallbackId });
-}
-
-function renderTrendChart(active: ActiveStats, budget: number): string {
-  const m = t();
-  const turns = active.turns;
-  if (!turns.length) {
-    renderedChartPts = [];
-    return `<div class="empty-chart">${m.waitingTurns}</div>`;
-  }
-
-  const padX = 4;
-  const padY = 7;
-  const slicePeak = Math.max(...turns.map((x) => x.totalContext), 1000);
-  const scaleMax = Math.max(slicePeak * 1.14, budget * 0.15, 1000);
-  const innerW = CHART_W - padX * 2;
-  const innerH = CHART_H - padY * 2;
-
-  const pts: RenderedChartPoint[] = turns.map((turn, i) => {
-    const x =
-      turns.length === 1
-        ? padX + innerW / 2
-        : padX + (i / (turns.length - 1)) * innerW;
-    const y = padY + innerH - (turn.totalContext / scaleMax) * innerH;
-    return { x, y, turn };
-  });
-  renderedChartPts = pts;
-
-  const linePath = pts
-    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
-    .join(' ');
-  const areaPath =
-    `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${(padY + innerH).toFixed(1)} ` +
-    `L ${pts[0].x.toFixed(1)} ${(padY + innerH).toFixed(1)} Z`;
-
-  let limitLineHtml = '';
-  if (slicePeak >= budget * 0.65 && budget <= scaleMax) {
-    const ly = padY + innerH - (budget / scaleMax) * innerH;
-    limitLineHtml = `
-      <line x1="${padX}" y1="${ly.toFixed(1)}" x2="${CHART_W - padX}" y2="${ly.toFixed(1)}"
-        stroke="#f59e0b" stroke-opacity="0.5" stroke-width="1" stroke-dasharray="3 3" />
-    `;
-  }
-
-  const switchMarks = pts
-    .filter((p) => p.turn.modelSwitch)
-    .map(
-      (p) => `
-        <line x1="${p.x.toFixed(1)}" y1="${padY}" x2="${p.x.toFixed(1)}" y2="${(padY + innerH).toFixed(1)}"
-          stroke="#8b5cf6" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="2 2" />
-        <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="2.8" fill="#8b5cf6" stroke="var(--color-background-primary, #fff)" stroke-width="1" />
-      `
-    )
-    .join('');
-
-  const compactMarks = pts
-    .filter((p) => p.turn.isCompactPoint)
-    .map(
-      (p) =>
-        `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.1" fill="#f59e0b" stroke="var(--color-background-primary, #fff)" stroke-width="1" />`
-    )
-    .join('');
-
-  const last = pts[pts.length - 1];
-  const firstTurn = turns[0];
-  const lastTurn = turns[turns.length - 1];
-
-  const ranges: Array<{ id: ChartRange; label: string }> = [
-    { id: 'auto', label: m.rangeAuto },
-    { id: 'cycle', label: m.rangeCycle },
-    { id: '50', label: m.range50 },
-    { id: 'all', label: m.rangeAll },
-  ];
-
-  const rangeBtnsHtml = ranges
-    .map(
-      (r) =>
-        `<button class="rng-btn ${chartRange === r.id ? 'active' : ''}" data-range="${r.id}">${escapeHtml(r.label)}</button>`
-    )
-    .join('');
-
-  const slideCls = chartSlideDir ? ` slide-${chartSlideDir}` : '';
-  chartSlideDir = '';
-
-  return `
-    <div class="chart-top">
-      <div class="chart-legend">
-        <span class="leg-item"><span class="leg-dot amber"></span>${escapeHtml(m.legendCompact)}</span>
-        <span class="leg-item"><span class="leg-dash violet"></span>${escapeHtml(m.legendSwitch)}</span>
-        <span class="leg-item"><span class="leg-dash amber"></span>${escapeHtml(m.legendLimit)}</span>
-      </div>
-      <div class="range-group">${rangeBtnsHtml}</div>
-    </div>
-    <div class="chart-stage" id="chartStage">
-      <svg viewBox="0 0 ${CHART_W} ${CHART_H}" class="chart-svg${slideCls}" preserveAspectRatio="none">
-        <defs>
-          <linearGradient id="agyArea" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="var(--color-ring-primary, #3b82f6)" stop-opacity="0.22" />
-            <stop offset="100%" stop-color="var(--color-ring-primary, #3b82f6)" stop-opacity="0.01" />
-          </linearGradient>
-        </defs>
-        ${limitLineHtml}
-        <path d="${areaPath}" fill="url(#agyArea)" />
-        <path d="${linePath}" fill="none" stroke="var(--color-ring-primary, #3b82f6)" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round" />
-        ${switchMarks}
-        ${compactMarks}
-        <line id="chartCrosshair" x1="0" y1="${padY}" x2="0" y2="${padY + innerH}"
-          stroke="var(--color-text-tertiary, #9ca3af)" stroke-width="1" stroke-dasharray="2 2" visibility="hidden" />
-        <circle id="chartHoverDot" cx="0" cy="0" r="3.6" fill="var(--color-ring-primary, #3b82f6)"
-          stroke="var(--color-background-primary, #fff)" stroke-width="1.5" visibility="hidden" />
-        <circle cx="${last.x.toFixed(1)}" cy="${last.y.toFixed(1)}" r="2.6" fill="var(--color-ring-primary, #3b82f6)" />
-      </svg>
-      <div class="chart-tip" id="chartTip" hidden></div>
-    </div>
-    <div class="chart-meta mono">
-      <span>${escapeHtml(fmtMsg(m.chartT1, { t: firstTurn.turnIndex, n: fmtK(firstTurn.totalContext) }))}</span>
-      <span class="meta-mid">${escapeHtml(fmtMsg(m.chartPeak, { n: fmtK(slicePeak) }))}</span>
-      <span>${escapeHtml(fmtMsg(m.chartTn, { t: lastTurn.turnIndex, n: fmtK(lastTurn.totalContext) }))}</span>
-    </div>
-  `;
-}
-
-function bindChartHover(): void {
-  const stage = document.getElementById('chartStage');
-  const tip = document.getElementById('chartTip');
-  const crosshair = document.getElementById('chartCrosshair');
-  const hoverDot = document.getElementById('chartHoverDot');
-  if (!stage || !tip || !crosshair || !hoverDot || !renderedChartPts.length) return;
-
-  const hide = () => {
-    tip.classList.remove('visible');
-    crosshair.setAttribute('visibility', 'hidden');
-    hoverDot.setAttribute('visibility', 'hidden');
-  };
-
-  stage.addEventListener('mouseleave', hide);
-  stage.addEventListener('mousemove', (e: MouseEvent) => {
-    const rect = stage.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const relX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
-    const svgX = (relX / rect.width) * CHART_W;
-
-    let nearest = renderedChartPts[0];
-    let bestDist = Math.abs(nearest.x - svgX);
-    for (let i = 1; i < renderedChartPts.length; i++) {
-      const dist = Math.abs(renderedChartPts[i].x - svgX);
-      if (dist < bestDist) {
-        bestDist = dist;
-        nearest = renderedChartPts[i];
-      }
-    }
-
-    crosshair.setAttribute('x1', nearest.x.toFixed(1));
-    crosshair.setAttribute('x2', nearest.x.toFixed(1));
-    crosshair.setAttribute('visibility', 'visible');
-
-    hoverDot.setAttribute('cx', nearest.x.toFixed(1));
-    hoverDot.setAttribute('cy', nearest.y.toFixed(1));
-    hoverDot.setAttribute('visibility', 'visible');
-
-    const m = t();
-    const turn = nearest.turn;
-    const badges: string[] = [];
-    if (turn.isCompactPoint) {
-      badges.push(`<span class="tip-badge amber">${escapeHtml(m.tipCompactBadge)}</span>`);
-    }
-    if (turn.familySwitch) {
-      badges.push(`<span class="tip-badge violet">${escapeHtml(m.tipFamilySwitchBadge)}</span>`);
-    } else if (turn.modelSwitch) {
-      badges.push(`<span class="tip-badge violet">${escapeHtml(m.tipSwitchBadge)}</span>`);
-    }
-
-    tip.innerHTML = `
-      <div class="tip-head mono">${escapeHtml(fmtMsg(m.tipTurn, { t: turn.turnIndex }))} · <strong>${fmtK(turn.totalContext)}</strong></div>
-      ${turn.modelLabel ? `<div class="tip-model">${escapeHtml(turn.modelLabel)}</div>` : ''}
-      ${badges.length ? `<div class="tip-badges">${badges.join('')}</div>` : ''}
-    `;
-    tip.hidden = false;
-    tip.classList.add('visible');
-
-    const px = (nearest.x / CHART_W) * rect.width;
-    const tipW = tip.offsetWidth || 130;
-    const clampedLeft = Math.max(2, Math.min(rect.width - tipW - 2, px - tipW / 2));
-    const caretX = Math.max(8, Math.min(tipW - 8, px - clampedLeft));
-    tip.style.left = `${clampedLeft.toFixed(0)}px`;
-    tip.style.setProperty('--caret-x', `${caretX.toFixed(0)}px`);
-  });
-}
-
-function renderModelStrip(active: ActiveStats): string {
-  const m = t();
-  const orch = active.orchestrator;
-  const quotaHtml = active.quota
-    ? (() => {
-        const q = active.quota;
-        const winTag = q.window || '';
-        const winPrefix = winTag ? `${winTag} ` : '';
-        const pctStr = `${q.remainingPct.toFixed(0)}%`;
-        let fullReset = '';
-        let shortReset = '';
-        if (winTag === '7d') {
-          const dt = fmtResetDateTime(q.resetTime);
-          fullReset = dt ? fmtMsg(m.quotaReset, { time: dt }) : '';
-          shortReset = q.remainingSec ? `↻${fmtCountdown(q.remainingSec)}` : '';
-        } else {
-          const hhmm = fmtLocalHHMM(q.resetTime);
-          fullReset = hhmm ? fmtMsg(m.quotaReset, { time: hhmm }) : '';
-          shortReset = hhmm ? `↻${hhmm}` : '';
-        }
-        const toneCls = q.remainingPct <= 5 ? ' quota-danger' : q.remainingPct <= 20 ? ' quota-warn' : '';
-        const tipTxt = fmtMsg(m.quotaFullTip, {
-          win: winTag || m.quotaLabel,
-          pct: q.remainingPct.toFixed(1),
-          reset: fullReset || '-',
-        });
-        return `<span class="quota-chip mono${toneCls}" title="${escapeHtml(tipTxt)}"><span class="q-wide">${escapeHtml(winPrefix)}${escapeHtml(m.quotaLabel)} ${pctStr}${fullReset ? ` · ${escapeHtml(fullReset)}` : ''}</span><span class="q-narrow">${escapeHtml(winPrefix)}${pctStr}${shortReset ? ` · ${escapeHtml(shortReset)}` : ''}</span><span class="q-mini">${escapeHtml(winPrefix)}${pctStr}</span></span>`;
-      })()
-    : '';
-
-  if (orch && orch.active && (orch.plannerLabel || orch.executorLabel)) {
-    const phaseLabel =
-      orch.phase === 'plan'
-        ? m.orchPlan
-        : orch.phase === 'execute'
-          ? m.orchExec
-          : m.orchSingle;
-    const pLbl = shortModel(orch.plannerLabel || orch.plannerModel || active.modelLabel);
-    const eLbl = shortModel(orch.executorLabel || orch.executorModel || active.modelLabel);
-    const hasPair = Boolean(orch.plannerLabel && orch.executorLabel && orch.plannerLabel !== orch.executorLabel);
-
-    if (hasPair) {
-      return `
-        <div class="model-strip">
-          <span class="orch-badge">${escapeHtml(phaseLabel)}</span>
-          <span class="orch-flow mono">
-            <span class="${orch.phase === 'plan' ? 'flow-active' : 'flow-dim'}">${escapeHtml(pLbl)}</span>
-            <span class="flow-arrow">→</span>
-            <span class="${orch.phase === 'execute' ? 'flow-active' : 'flow-dim'}">${escapeHtml(eLbl)}</span>
-          </span>
-          ${quotaHtml}
-        </div>
-      `;
-    }
-    return `
-      <div class="model-strip">
-        <span class="orch-badge">${escapeHtml(phaseLabel)}</span>
-        <span class="model-chip">${escapeHtml(active.modelLabel || active.model)}</span>
-        ${quotaHtml}
-      </div>
-    `;
-  }
-
-  return `
-    <div class="model-strip">
-      <span class="model-chip">${escapeHtml(active.modelLabel || active.model)}</span>
-      <span class="win-tag mono">${fmtK(active.windowTokens)}</span>
-      ${quotaHtml}
-    </div>
-  `;
-}
-
-function buildRenderKey(): string {
-  const rev = latestData?.revision || 'none';
-  return `${rev}|${locale}|${pinnedCid ?? ''}|${chartRange}|${autoRefresh}|${switcherOpen}|${logDrawerOpen}|${pathCopied}|${compactSentRecently}`;
-}
-
-function updateSyncTooltipOnly(): void {
-  const autoBtn = document.getElementById('autoBtn');
-  if (!autoBtn) return;
-  const m = t();
-  const base = autoRefresh ? m.syncLiveTip : m.syncPausedTip;
-  autoBtn.title = `${base} · ${m.lastSyncPrefix} ${lastUpdatedStr}`;
-}
-
-function render(force: boolean = false): void {
-  const root = document.getElementById('app');
-  if (!root) return;
-  const m = t();
-  syncDocumentLocale();
-
-  const key = buildRenderKey();
-  if (!force && key === lastRenderedKey) {
-    updateSyncTooltipOnly();
-    return;
-  }
-  lastRenderedKey = key;
-  const prevScrollY = window.scrollY;
-
-  if (!latestData) {
-    root.innerHTML = `<div class="loading">${m.connecting}</div>`;
-    return;
-  }
-
-  const { active, conversations, runningOther } = latestData;
-  if (!active) {
-    root.innerHTML = `<div class="loading">${m.noTranscripts}</div>`;
-    return;
-  }
-
-  const canSendMessage = Boolean(app.getHostCapabilities()?.message);
-  const used = active.currentContextTokens;
-  const budget = active.compactThreshold || 500_000;
-  const win = active.windowTokens || 1_000_000;
-  const denom = Math.max(budget, used, 1);
-  const pct = Math.min(100, (used / budget) * 100);
-  const winPct = Math.min(100, (used / win) * 100);
-  const remain = budget - used;
-  const tCls = toneClass(pct);
-  const isRunning = active.runState === 'RUN_STATE_RUNNING';
-
-  const bd = active.breakdown || {
-    systemPrompt: 0,
-    toolDefs: 0,
-    messages: used,
-    toolIo: 0,
-  };
-
-  const segments = [
-    { name: m.catSystem, color: '#6366f1', tokens: bd.systemPrompt },
-    { name: m.catTools, color: '#10b981', tokens: bd.toolDefs },
-    { name: m.catMessages, color: '#3b82f6', tokens: bd.messages },
-    { name: m.catToolIo, color: '#f59e0b', tokens: bd.toolIo },
-  ];
-
-  const barHtml = segments
-    .filter((s) => s.tokens > 0)
-    .map((s) => {
-      const w = Math.max(0.8, (s.tokens / denom) * 100);
-      return `<div class="seg" style="width:${w.toFixed(2)}%;background:${s.color}" title="${escapeHtml(s.name)}: ~${fmtK(s.tokens)}"></div>`;
-    })
-    .join('');
-
-  const tilesHtml = segments
-    .map((s) => {
-      const sp = (s.tokens / denom) * 100;
-      return `
-        <div class="tile" style="--accent:${s.color}">
-          <div class="tile-label"><span class="sq"></span><span>${escapeHtml(s.name)}</span></div>
-          <div class="tile-val mono"><span>~${fmtK(s.tokens)}</span><span class="tile-pct">${fmtPct(sp)}</span></div>
-        </div>
-      `;
-    })
-    .join('');
-
-  const sortedForSwitcher = [...conversations].sort((a, b) => {
-    const ar = a.runState === 'RUN_STATE_RUNNING' ? 2 : a.isOpen ? 1 : 0;
-    const br = b.runState === 'RUN_STATE_RUNNING' ? 2 : b.isOpen ? 1 : 0;
-    if (br !== ar) return br - ar;
-    return b.mtime - a.mtime;
-  });
-
-  const switcherHtml = switcherOpen
-    ? `<div class="switcher-menu">
-        ${sortedForSwitcher
-          .slice(0, 8)
-          .map((c) => {
-            const cSel = c.conversationId === active.conversationId;
-            const cBudget = c.compactThreshold || 500_000;
-            const cPct = Math.min(100, (c.currentContextTokens / cBudget) * 100);
-            const cRun = c.runState === 'RUN_STATE_RUNNING';
-            const badge = cRun ? m.stateRunning : c.isOpen ? m.stateOpen : '';
-            return `
-              <button class="sw-item ${cSel ? 'active' : ''}" data-cid="${escapeHtml(c.conversationId)}">
-                <span class="conv-state ${cRun ? 'running' : c.isOpen ? 'open' : ''}"></span>
-                <span class="sw-title">${escapeHtml(sessionTitle(c))}</span>
-                ${badge ? `<span class="sw-tag">${escapeHtml(badge)}</span>` : ''}
-                <span class="sw-pct mono ${toneClass(cPct)}">${cPct.toFixed(0)}%</span>
-              </button>
-            `;
-          })
-          .join('')}
-      </div>`
-    : '';
-
-  const runningBannerHtml =
-    pinnedCid !== null && runningOther && runningOther.conversationId !== active.conversationId
-      ? `<div class="running-toast">
-          <span class="conv-state running"></span>
-          <span class="toast-text">${escapeHtml(fmtMsg(m.runningOtherToast, { title: sessionTitle(runningOther) }))}</span>
-          <button id="switchRunningBtn" class="toast-btn">${escapeHtml(m.switchAction)}</button>
-        </div>`
-      : '';
-
-  const compactActionHtml = `<button id="compactBtn" class="warn-btn" ${compactSentRecently ? 'disabled' : ''}>${escapeHtml(
-    compactSentRecently ? m.compactSent : m.compactBtn
-  )}</button>`;
-
-  const highUsageHtml =
-    pct >= 85
-      ? `<div class="warn-banner">
-          <span class="warn-text">${escapeHtml(m.highUsageTip)}</span>
-          ${compactActionHtml}
-        </div>`
-      : '';
-
-  const remainLabelFull =
-    remain >= 0
-      ? fmtMsg(m.beforeCompact, { n: fmtK(remain) })
-      : fmtMsg(m.overCompact, { n: fmtK(Math.abs(remain)) });
-  const remainLabelShort =
-    remain >= 0
-      ? fmtMsg(m.beforeCompactShort, { n: fmtK(remain) })
-      : fmtMsg(m.overCompactShort, { n: fmtK(Math.abs(remain)) });
-
-  const compactionsSub =
-    active.checkpointCount > 0 && active.lastCompactBefore > 0
-      ? fmtMsg(m.metricLastSub, { n: fmtK(active.lastCompactBefore) })
-      : fmtMsg(m.metricPeakSub, { n: fmtK(active.peakContextTokens || used) });
-
-  const convListHtml = conversations
-    .slice(0, 6)
-    .map((c) => {
-      const isSelected = c.conversationId === active.conversationId;
-      const cBudget = c.compactThreshold || 500_000;
-      const cPct = Math.min(100, (c.currentContextTokens / cBudget) * 100);
-      const cRunning = c.runState === 'RUN_STATE_RUNNING';
-      return `
-        <button class="conv-row ${isSelected ? 'selected' : ''}" data-cid="${escapeHtml(c.conversationId)}">
-          <div class="conv-row-top">
-            <span class="conv-state ${cRunning ? 'running' : c.isOpen ? 'open' : ''}"></span>
-            <span class="conv-name">${escapeHtml(sessionTitle(c))}</span>
-            <span class="conv-pct mono ${toneClass(cPct)}">${cPct.toFixed(0)}%</span>
-          </div>
-          <div class="conv-row-sub">
-            <span class="sub-left">${escapeHtml(shortModel(c.modelLabel || c.model))} · <span class="lbl-full">${escapeHtml(fmtMsg(m.turnsCount, { n: c.turnCount }))}</span><span class="lbl-short">${escapeHtml(fmtMsg(m.turnsCountShort, { n: c.turnCount }))}</span></span>
-            <span class="sub-right mono">${fmtK(c.currentContextTokens)} / ${fmtK(cBudget)}</span>
-          </div>
-          <div class="mini-track">
-            <div class="mini-fill ${toneClass(cPct)}" style="width:${cPct.toFixed(1)}%"></div>
-          </div>
-        </button>
-      `;
-    })
-    .join('');
-
-  const openLogHtml =
-    active.transcriptPath || active.transcriptUri
-      ? `<button id="openLogBtn" class="log-btn ${logDrawerOpen ? 'active' : ''}" title="${escapeHtml(m.openLogTip)}"><span class="lbl-full">${escapeHtml(m.openLogBtn)} </span>↗</button>`
-      : '';
-
-  const logDrawerHtml = logDrawerOpen
-    ? (() => {
-        const rows = (active.recentTurns || [])
-          .map(
-            (rt) => `
-              <tr>
-                <td class="mono">#${rt.turnIndex}</td>
-                <td class="mono">${fmtK(rt.input)}</td>
-                <td class="mono">${fmtK(rt.cache)}</td>
-                <td class="mono">${fmtK(rt.output)}</td>
-                <td class="mono strong">${fmtK(rt.totalContext)}</td>
-              </tr>`
-          )
-          .join('');
-        return `
-          <section class="panel log-drawer">
-            <div class="log-head">
-              <span class="log-title">${escapeHtml(m.logDrawerTitle)}</span>
-              <div class="log-actions">
-                ${
-                  active.transcriptPath
-                    ? `<button id="copyPathBtn" class="log-mini-btn">${escapeHtml(pathCopied ? m.copiedPath : m.copyPathBtn)}</button>`
-                    : ''
-                }
-                <button id="closeLogBtn" class="log-mini-btn">${escapeHtml(m.closeBtn)}</button>
-              </div>
-            </div>
-            ${
-              active.transcriptPath
-                ? `<div class="log-path mono" title="${escapeHtml(active.transcriptPath)}">${escapeHtml(active.transcriptPath)}</div>`
-                : ''
-            }
-            <table class="log-tbl">
-              <thead>
-                <tr>
-                  <th>${escapeHtml(m.colTurn)}</th>
-                  <th>${escapeHtml(m.colInput)}</th>
-                  <th>${escapeHtml(m.colCache)}</th>
-                  <th>${escapeHtml(m.colOutput)}</th>
-                  <th>${escapeHtml(m.colTotal)}</th>
-                </tr>
-              </thead>
-              <tbody>${rows}</tbody>
-            </table>
-          </section>
-        `;
-      })()
-    : '';
-
-  const followLabelHtml =
-    pinnedCid === null
-      ? `<span>${escapeHtml(m.modeAuto)}</span>`
-      : `<span class="lbl-full">${escapeHtml(m.modePinned)}</span><span class="lbl-short">${escapeHtml(m.modePinnedShort)}</span>`;
-
-  const syncTitle = `${autoRefresh ? m.syncLiveTip : m.syncPausedTip} · ${m.lastSyncPrefix} ${lastUpdatedStr}`;
-
-  root.innerHTML = `
-    <div class="shell">
-      <header class="pane-head">
-        <button id="followBtn" class="mode-pill ${pinnedCid === null ? 'on' : ''}" title="${escapeHtml(pinnedCid === null ? m.modeAutoTip : m.modePinnedTip)}">
-          <span class="pulse-dot ${pinnedCid === null ? 'on' : ''}"></span>
-          ${followLabelHtml}
-        </button>
-        <div class="head-actions">
-          ${openLogHtml}
-          <button id="autoBtn" class="act-btn ${autoRefresh ? 'on' : ''}" title="${escapeHtml(syncTitle)}">
-            <span class="sync-dot ${autoRefresh ? 'on' : ''}"></span>
-            <span class="lbl-full">${escapeHtml(autoRefresh ? m.syncLive : m.syncPaused)}</span>
-          </button>
-          <button id="refreshBtn" class="act-btn" title="${escapeHtml(m.refreshNowTip)}">↻</button>
-        </div>
-      </header>
-
-      ${runningBannerHtml}
-      ${logDrawerHtml}
-
-      <div class="main-grid">
-        <section class="panel active-panel">
-          <div class="title-block">
-            <button id="switcherBtn" class="title-btn" title="${escapeHtml(m.switchSessionTip)}">
-              <span class="conv-state ${isRunning ? 'running' : active.isOpen ? 'open' : ''}"></span>
-              <span class="conv-title">${escapeHtml(sessionTitle(active))}</span>
-              <span class="chev">${switcherOpen ? '▴' : '▾'}</span>
-            </button>
-            ${switcherHtml}
-            ${renderModelStrip(active)}
-          </div>
-
-          <div class="gauge-head">
-            <div class="gauge-nums">
-              <span class="gauge-used mono">${fmtK(used)}</span>
-              <span class="gauge-cap mono">/ ${fmtK(budget)}<span class="cap-label"> ${escapeHtml(m.compactLimit)}</span></span>
-            </div>
-            <span class="gauge-pct mono ${tCls}">${pct.toFixed(1)}%</span>
-          </div>
-
-          <div class="track-wrap">
-            <div class="telemetry-track">
-              ${barHtml}
-            </div>
-            <div class="scale-ticks mono">
-              <span><span class="lbl-full">${escapeHtml(remainLabelFull)}</span><span class="lbl-short">${escapeHtml(remainLabelShort)}</span></span>
-              <span><span class="lbl-full">${escapeHtml(fmtMsg(m.windowShare, { win: fmtK(win), pct: winPct.toFixed(1) }))}</span><span class="lbl-short">${escapeHtml(fmtMsg(m.windowShareShort, { win: fmtK(win), pct: winPct.toFixed(1) }))}</span></span>
-            </div>
-          </div>
-
-          ${highUsageHtml}
-
-          <div class="tiles-grid">
-            ${tilesHtml}
-          </div>
-
-          <div class="metrics-strip">
-            <div class="m-cell">
-              <span class="m-k">${escapeHtml(m.metricTurns)}</span>
-              <span class="m-v mono">${escapeHtml(fmtMsg(m.metricTurnsVal, { n: active.turnCount }))}</span>
-              <span class="m-sub mono"><span class="lbl-full">${escapeHtml(fmtMsg(m.metricStepsSub, { n: active.stepCount }))}</span><span class="lbl-short">${escapeHtml(fmtMsg(m.metricStepsSubShort, { n: active.stepCount }))}</span></span>
-            </div>
-            <div class="m-cell" title="${escapeHtml(active.outputTokPerSec != null ? fmtMsg(m.metricSpeedTip, { n: active.speedSampleCount || 1 }) : m.metricSpeedEmptyTip)}">
-              <span class="m-k"><span class="lbl-full">${escapeHtml(m.metricSpeed)}</span><span class="lbl-short">${escapeHtml(m.metricSpeedShort)}</span></span>
-              <span class="m-v mono">${active.outputTokPerSec != null ? `~${Math.round(active.outputTokPerSec)}` : '—'}</span>
-              <span class="m-sub mono">${active.outputTokPerSec != null ? escapeHtml(m.metricSpeedSub) : ''}</span>
-            </div>
-            <div class="m-cell">
-              <span class="m-k"><span class="lbl-full">${escapeHtml(m.metricCache)}</span><span class="lbl-short">${escapeHtml(m.metricCacheShort)}</span></span>
-              <span class="m-v mono">${active.cacheHitRate}%</span>
-              <span class="m-sub"><span class="lbl-full">${escapeHtml(m.metricCacheSub)}</span><span class="lbl-short">${escapeHtml(m.metricCacheSubShort)}</span></span>
-            </div>
-            <div class="m-cell">
-              <span class="m-k"><span class="lbl-full">${escapeHtml(m.metricCompactions)}</span><span class="lbl-short">${escapeHtml(m.metricCompactionsShort)}</span></span>
-              <span class="m-v mono">${escapeHtml(fmtMsg(m.metricCompactionsVal, { n: active.checkpointCount }))}</span>
-              <span class="m-sub mono">${escapeHtml(compactionsSub)}</span>
-            </div>
-          </div>
-
-          <div class="chart-box">
-            ${renderTrendChart(active, budget)}
-          </div>
-        </section>
-
-        <section class="panel list-panel">
-          <div class="list-head">${escapeHtml(m.recentSessions)}</div>
-          <div class="conv-list">
-            ${convListHtml}
-          </div>
-        </section>
-      </div>
-    </div>
-  `;
-
-  document.getElementById('followBtn')?.addEventListener('click', () => {
-    pinnedCid = null;
-    switcherOpen = false;
-    void refreshStats();
-  });
-
-  document.getElementById('autoBtn')?.addEventListener('click', () => {
-    autoRefresh = !autoRefresh;
-    syncPolling();
-    render(true);
-  });
-
-  document.getElementById('refreshBtn')?.addEventListener('click', () => {
-    void refreshStats();
-  });
-
-  document.getElementById('switcherBtn')?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    switcherOpen = !switcherOpen;
-    render(true);
-  });
-
-  document.getElementById('switchRunningBtn')?.addEventListener('click', () => {
-    pinnedCid = null;
-    switcherOpen = false;
-    void refreshStats();
-  });
-
-  document.getElementById('compactBtn')?.addEventListener('click', async () => {
-    if (compactSentRecently) return;
-    let copied = false;
-    try {
-      await navigator.clipboard.writeText('/compact');
-      copied = true;
-    } catch {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = '/compact';
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        copied = document.execCommand('copy');
-        document.body.removeChild(ta);
-      } catch {
-        copied = false;
-      }
-    }
-    if (copied) {
-      compactSentRecently = true;
-      render(true);
-      window.setTimeout(() => {
-        compactSentRecently = false;
-        render(true);
-      }, 2000);
-    }
-  });
-
-  document.getElementById('openLogBtn')?.addEventListener('click', async () => {
-    if (logDrawerOpen) {
-      logDrawerOpen = false;
-      render(true);
-      return;
-    }
-    const uri = latestData?.active?.transcriptUri;
-    if (canSendMessage && uri) {
-      try {
-        const res = await app.request(
-          {
-            method: 'com.google.antigravity/toggle-aux-pane',
-            params: { tabType: 'fileView', uri },
-          } as never,
-          z.looseObject({ isError: z.boolean().optional() }) as never
-        );
-        if (res && !(res as { isError?: boolean }).isError) {
-          return;
-        }
-      } catch {
-        // Fallback to built-in trajectory drawer below
-      }
-    }
-    logDrawerOpen = true;
-    render(true);
-  });
-
-  document.getElementById('closeLogBtn')?.addEventListener('click', () => {
-    logDrawerOpen = false;
-    render(true);
-  });
-
-  document.getElementById('copyPathBtn')?.addEventListener('click', async () => {
-    const p = latestData?.active?.transcriptPath;
-    if (!p) return;
-    try {
-      await navigator.clipboard.writeText(p);
-      pathCopied = true;
-      render(true);
-      window.setTimeout(() => {
-        pathCopied = false;
-        render(true);
-      }, 2000);
-    } catch {
-      // Clipboard blocked in sandboxed iframe
-    }
-  });
-
-  document.querySelectorAll<HTMLButtonElement>('.rng-btn[data-range]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const rng = btn.dataset.range as ChartRange | undefined;
-      if (rng && rng !== chartRange) {
-        const prevIdx = RANGE_ORDER.indexOf(chartRange);
-        const nextIdx = RANGE_ORDER.indexOf(rng);
-        chartSlideDir = nextIdx > prevIdx ? 'right' : 'left';
-        chartRange = rng;
-        void refreshStats();
-      }
-    });
-  });
-
-  document.querySelectorAll<HTMLButtonElement>('.sw-item[data-cid], .conv-row[data-cid]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const cid = btn.dataset.cid;
-      if (cid) {
-        pinnedCid = cid;
-        switcherOpen = false;
-        void refreshStats();
-      }
-    });
-  });
-
-  bindChartHover();
-
-  if (prevScrollY > 0) {
-    window.scrollTo(0, prevScrollY);
-  }
-}
-
-document.addEventListener('click', (e) => {
-  if (!switcherOpen) return;
-  const target = e.target as HTMLElement | null;
-  if (!target?.closest('.title-block')) {
-    switcherOpen = false;
-    render(true);
-  }
-});
-
-async function refreshStats(): Promise<void> {
-  if (inFlight) return;
-  inFlight = true;
-  try {
-    const args: Record<string, string> = { chart_range: chartRange };
-    if (pinnedCid) args.conversation_id = pinnedCid;
-    const res = await app.callServerTool({
-      name: 'get_context_stats',
-      arguments: args,
-    });
-    if (res?.structuredContent) {
-      latestData = res.structuredContent as unknown as MonitorPayload;
-      lastUpdatedStr = fmtTimeNow();
-      render(false);
-    }
-  } catch {
-    // Ignore transient errors while frame closes or reloads
-  } finally {
-    inFlight = false;
-  }
-}
-
-function syncPolling(): void {
-  if (pollTimer !== null) {
-    window.clearInterval(pollTimer);
-    pollTimer = null;
-  }
-  if (autoRefresh && !document.hidden) {
-    pollTimer = window.setInterval(() => {
-      void refreshStats();
-    }, 2000);
-  }
-}
-
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    if (pollTimer !== null) {
-      window.clearInterval(pollTimer);
-      pollTimer = null;
-    }
-  } else {
-    syncPolling();
-    if (autoRefresh) {
-      void refreshStats();
-    }
-  }
-});
-
-app.ontoolinput = ({ arguments: args }) => {
-  const rec = args as Record<string, unknown> | undefined;
-  const cid = rec?.conversation_id;
-  if (typeof cid === 'string' && cid) {
-    pinnedCid = cid;
-  }
-  const rng = rec?.chart_range;
-  if (rng === 'auto' || rng === 'cycle' || rng === '50' || rng === 'all') {
-    chartRange = rng;
-  }
-};
-
-app.ontoolresult = (result) => {
-  if (result?.structuredContent) {
-    latestData = result.structuredContent as unknown as MonitorPayload;
-    lastUpdatedStr = fmtTimeNow();
-    render(false);
-  }
-};
-
-app.onhostcontextchanged = (ctx) => {
+function applyCtx(ctx?: HostContext): void {
+  if (!ctx) return;
   if (ctx.theme) applyDocumentTheme(ctx.theme);
   if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+  if (ctx.styles?.css?.fonts) applyHostFonts(ctx.styles.css.fonts);
   if (ctx.locale) {
     const next = resolveLocale(ctx.locale);
     if (next !== locale) {
       locale = next;
-      render(true);
+      document.title = T().docTitle;
+      for (const k in sigs) delete sigs[k];
+      patchAll();
     }
-  }
-};
-
-async function init(): Promise<void> {
-  render(true);
-  await app.connect();
-  const ctx = app.getHostContext();
-  if (ctx?.theme) applyDocumentTheme(ctx.theme);
-  if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
-  if (ctx?.locale) {
-    locale = resolveLocale(ctx.locale);
-  }
-  syncPolling();
-  if (!latestData) {
-    void refreshStats();
-  } else {
-    render(true);
   }
 }
 
-void init();
+function parsePayload(res?: CallToolResult): MonitorPayload | null {
+  const sc = res?.structuredContent as unknown as MonitorPayload | undefined;
+  return sc && typeof sc === 'object' && 'revision' in sc ? sc : null;
+}
+
+function renderModelStrip(a: ActiveStats): string {
+  const m = T();
+  const o = a.orchestrator;
+  const out: string[] = [];
+
+  if (o?.active) {
+    const b = o.phase === 'execute' ? m.orchExec : o.phase === 'plan' ? m.orchPlan : m.orchSingle;
+    out.push(`<span class="ob">${E(b)}</span>`);
+    if (o.plannerLabel && o.executorLabel && o.plannerLabel !== o.executorLabel) {
+      out.push(`<span class="of"><span class="${o.phase === 'plan' ? 'fa' : 'fd'}">${E(shortModel(o.plannerLabel))}</span><span class="ar">→</span><span class="${o.phase === 'execute' ? 'fa' : 'fd'}">${E(shortModel(o.executorLabel))}</span></span>`);
+    } else if (a.modelLabel) out.push(`<span class="mc">${E(a.modelLabel)}</span>`);
+  } else if (a.modelLabel) out.push(`<span class="mc">${E(a.modelLabel)}</span>`);
+
+  const q = a.quota;
+  if (q) {
+    const w = q.window || '';
+    const wp = w ? `${w} ` : '';
+    const ep = q.resetTime ? Date.parse(q.resetTime) : 0;
+    const ra = w === '7d' ? fmtResetDateTime(q.resetTime) : fmtLocalHHMM(q.resetTime);
+    if (q.resetPending) {
+      const tip = F(m.quotaResetSyncTip, { win: w || m.quotaLabel, time: ra || '-', pct: q.remainingPct.toFixed(1) });
+      out.push(`<span class="qc mo qrs" title="${E(tip)}"><span class="qw">${E(wp + m.quotaResetSyncWide)}</span><span class="qn">${E(wp + m.quotaResetSyncNarrow)}</span><span class="qm">${E(wp)}↻</span></span>`);
+    } else {
+      const ps = `${q.remainingPct.toFixed(0)}%`;
+      const cls = q.remainingPct <= 10 ? 'qd2' : q.remainingPct <= 25 ? 'qw2' : '';
+      const rt = q.remainingSec ? fmtCountdownSec(q.remainingSec) : '';
+      const tip = F(m.quotaFullTip, { win: w || m.quotaLabel, pct: q.remainingPct.toFixed(1), reset: ra ? F(m.quotaReset, { time: ra }) : '-' });
+      const cd = ep > 0 ? ` data-r="${ep}"` : '';
+      out.push(`<span class="qc mo ${cls}" title="${E(tip)}"><span class="qw">${E(wp)}${ps}${rt ? ` · <span${cd}>${E(rt)}</span>` : ''}</span><span class="qn">${E(wp)}${ps}${rt ? ` <span${cd}>${E(rt)}</span>` : ''}</span><span class="qm">${E(wp)}${ps}</span></span>`);
+    }
+  }
+  return out.join('');
+}
+
+function renderXRay(a: ActiveStats): string {
+  const x = a.xray;
+  if (!x) return '';
+  const m = T();
+  const sum = F(m.xraySummary, { tools: x.topTools.length, spikes: x.topSpikes.length, drops: x.cacheDropAlerts.length });
+  let body = '';
+  if (xrayOpen) {
+    const bs: string[] = [];
+    if (x.topTools.length) {
+      const mx = Math.max(...x.topTools.map((t) => t.estTokens), 1);
+      bs.push(`<div><div class="xh">${E(m.xrayTopTools)}</div>${x.topTools.slice(0, 5).map((t) => `<div class="xr"><span class="xn mo" title="${E(t.name)}">${E(t.name)}</span>${t.truncatedCount ? `<span class="mt2">${E(m.xrayTruncTag)}×${t.truncatedCount}</span>` : ''}<span class="xbr"><span class="xbf" style="width:${Math.max(4, Math.round((t.estTokens / mx) * 100))}%"></span></span><span class="xv mo">${fmtK(t.estTokens)} · ${E(F(m.xrayCallsFmt, { n: t.calls }))}</span></div>`).join('')}</div>`);
+    }
+    if (x.topSpikes.length) {
+      bs.push(`<div><div class="xh">${E(m.xrayTopSpikes)}</div>${x.topSpikes.slice(0, 4).map((s) => `<div class="xr"><span class="mo" style="font-weight:600;flex-shrink:0">T${s.turnIndex}</span><span class="xn" title="${E(s.triggerTools.join(', '))}">${E(s.triggerTools.join(', ') || '-')}</span>${s.hadTruncatedOutput ? `<span class="mt2">${E(m.xrayTruncTag)}</span>` : ''}${s.hasMedia ? `<span class="mt2">${E(m.xrayMediaTag)}</span>` : ''}<span class="xv mo tone-warn">+${fmtK(s.deltaTokens)}</span></div>`).join('')}</div>`);
+    }
+    if (x.cacheDropAlerts.length) {
+      const cm = { family_switch: m.xrayCauseFamily, model_switch: m.xrayCauseModel, prefix_invalidation: m.xrayCausePrefix };
+      bs.push(`<div><div class="xh">${E(m.xrayCacheDrops)}</div>${x.cacheDropAlerts.slice(0, 3).map((d) => `<div class="xr"><span class="mo" style="font-weight:600;flex-shrink:0">T${d.turnIndex}</span><span class="xn">${E(cm[d.cause])}</span><span class="mt2 dn mo">${d.prevHitPct}%→${d.curHitPct}%</span></div>`).join('')}</div>`);
+    }
+    body = `<div class="xb">${bs.length ? bs.join('') : `<div class="ms2">${E(m.xrayNoIssues)}</div>`}</div>`;
+  }
+  return `<div class="xw"><button class="xt" data-a="xr"><span>${E(m.xrayTitle)} ${xrayOpen ? '▾' : '▸'}</span><span class="xs">${E(sum)}</span></button>${body}</div>`;
+}
+
+function renderQM(qm?: QuotaMatrix | null): string {
+  if (!qm?.pools.length) return '';
+  const m = T();
+  const sum = qm.pools.slice(0, 3).map((p) => `${p.family.toUpperCase()} ${p.remainingPct.toFixed(0)}%`).join(' · ');
+  const list = qmOpen
+    ? `<div class="ql">${qm.pools.map((p) => {
+        const rc = `qr${p.isActive ? ' ac' : ''}${p.isExhausted ? ' ex' : ''}`;
+        const fc = p.status === 'exhausted' || p.status === 'critical' ? 'dn' : p.status === 'warn' ? 'wn' : '';
+        const bd = p.isExhausted ? `<span class="mt2 dn">${E(m.quotaExhaustedTag)}</span>` : p.isActive ? `<span class="mt2 ac">${E(m.quotaActiveTag)}</span>` : '';
+        const ep = p.resetTime ? Date.parse(p.resetTime) : 0;
+        const rh = p.resetPending ? `<span class="qrs">${E(m.quotaResetSyncNarrow)}</span>` : ep > 0 ? `<span class="mo" data-r="${ep}">${E(fmtCountdownSec(p.remainingSec))}</span>` : '<span>-</span>';
+        const bh = p.burn ? `<span class="mo">${E(F(m.quotaBurnFmt, { delta: p.burn.deltaPct.toFixed(1), min: p.burn.elapsedMin }))}</span>` : '';
+        return `<div class="${rc}" title="${E(p.memberGroups.join(', '))}"><div class="qt"><span class="qlb">${E(p.poolLabel)}</span>${bd}<span class="qp mo">${p.remainingPct.toFixed(0)}%</span></div><div class="qbr"><div class="qf ${fc}" style="width:${Math.max(0, Math.min(100, p.remainingPct))}%"></div></div><div class="qu"><span>${E(p.window || '-')} · ${rh}</span>${bh}</div></div>`;
+      }).join('')}</div>`
+    : '';
+  return `<section class="pn"><button class="xt" data-a="qm"><span>${L(m.quotaMatrixTitle, m.quotaMatrixShort)} ${qmOpen ? '▾' : '▸'}</span><span class="xs mo">${E(sum)}</span></button>${list}</section>`;
+}
+
+function renderSubs(a: ActiveStats): string {
+  const ss = a.subagents;
+  const r = a.subagentRollup;
+  if (!ss?.length || !r) return '';
+  const m = T();
+  const rows = ss.map((s) => `<button class="sr${s.depth >= 2 ? ' d2' : ''}" data-a="sel" data-c="${E(s.conversationId)}"><span class="cs ${dotCls(s.runState, s.isOpen)}"></span><span class="xn">${E(s.typeName ? `${s.typeName} · ${s.fallbackId}` : s.fallbackId)}</span><span class="ms2 mo">${E(shortModel(s.modelLabel || s.model))}</span><span class="xv mo">${fmtK(s.peakContextTokens)}</span></button>`).join('');
+  return `<section class="pn"><div class="lh2" style="margin-bottom:2px">${E(m.subagentsTitle)}</div><div class="ms2 mo" style="margin-bottom:4px">${E(F(m.subagentsRollup, { count: r.subagentCount, turns: r.combinedTurns, out: fmtK(r.combinedOutputTokens) }))}</div><div class="sl">${rows}</div></section>`;
+}
+
+function updateSvg(a: ActiveStats): void {
+  const svg = $('csv') as SVGSVGElement | null;
+  const meta = $('cm');
+  if (!svg || !meta) return;
+  const turns = a.turns || [];
+  const m = T();
+  if (!turns.length) {
+    pts = [];
+    svg.innerHTML = '';
+    meta.innerHTML = `<span class="emp" style="padding:8px 0;width:100%">${E(m.waitingTurns)}</span>`;
+    return;
+  }
+  const W = 320, H = 76, pL = 4, pR = 4, pT = 8, pB = 6, pw = W - pL - pR, ph = H - pT - pB;
+  const maxT = Math.max(...turns.map((t) => t.totalContext), 1);
+  const yMax = Math.max(maxT * 1.12, a.compactThreshold * 1.04, 10_000);
+  const tx = (i: number) => (turns.length === 1 ? pL + pw / 2 : pL + (i / (turns.length - 1)) * pw);
+  const ty = (v: number) => pT + ph - Math.min(1, Math.max(0, v / yMax)) * ph;
+
+  pts = turns.map((turn, i) => ({ x: tx(i), y: ty(turn.totalContext), turn }));
+  const ld = pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  const by = (pT + ph).toFixed(1);
+  const ad = `${ld} L${pts[pts.length - 1].x.toFixed(1)},${by} L${pts[0].x.toFixed(1)},${by} Z`;
+  const ly = ty(a.compactThreshold).toFixed(1);
+
+  const mk = pts.map((p) => (p.turn.isCompactPoint ? `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3" fill="#f59e0b"/>` : p.turn.modelSwitch ? `<line x1="${p.x.toFixed(1)}" y1="${pT}" x2="${p.x.toFixed(1)}" y2="${by}" stroke="#8b5cf6" stroke-width="1" stroke-dasharray="2,2" opacity=".7"/>` : '')).join('');
+  const ap = $('cap'), lp = $('clp'), ll = $('cll'), mg = $('cmk');
+  if (ap && lp && ll && mg) {
+    ap.setAttribute('d', ad);
+    lp.setAttribute('d', ld);
+    ll.setAttribute('y1', ly);
+    ll.setAttribute('y2', ly);
+    mg.innerHTML = mk;
+  } else {
+    svg.innerHTML = `<defs><linearGradient id="cg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#3b82f6" stop-opacity=".28"/><stop offset="100%" stop-color="#3b82f6" stop-opacity=".02"/></linearGradient></defs><line id="cll" x1="${pL}" y1="${ly}" x2="${W - pR}" y2="${ly}" stroke="#f59e0b" stroke-width="1" stroke-dasharray="3,3" opacity=".75"/><path id="cap" d="${ad}" fill="url(#cg)"/><path id="clp" d="${ld}" fill="none" stroke="#3b82f6" stroke-width="1.8" stroke-linejoin="round"/><g id="cmk">${mk}</g><line id="cch" x1="0" y1="${pT}" x2="0" y2="${by}" stroke="var(--color-border-secondary,#94a3b8)" stroke-width="1" stroke-dasharray="2,2" visibility="hidden"/><circle id="chd" cx="0" cy="0" r="3.5" fill="#3b82f6" stroke="#fff" stroke-width="1.5" visibility="hidden"/>`;
+  }
+  const f0 = turns[0], f1 = turns[turns.length - 1];
+  meta.innerHTML = `<span class="mo">${E(F(m.chartT1, { t: f0.turnIndex, n: fmtK(f0.totalContext) }))}</span><span class="mm mo">${E(F(m.chartPeak, { n: fmtK(maxT) }))}</span><span class="mo">${E(F(m.chartTn, { t: f1.turnIndex, n: fmtK(f1.totalContext) }))}</span>`;
+  if (hoverIdx !== null && pts[hoverIdx]) showHover(hoverIdx);
+}
+
+function showHover(idx: number): void {
+  const pt = pts[idx], st = $('cst'), tip = $('ctp'), ch = $('cch'), hd = $('chd');
+  if (!pt || !st || !tip || !ch || !hd) return;
+  hoverIdx = idx;
+  const xs = pt.x.toFixed(1);
+  ch.setAttribute('x1', xs);
+  ch.setAttribute('x2', xs);
+  ch.setAttribute('visibility', 'visible');
+  hd.setAttribute('cx', xs);
+  hd.setAttribute('cy', pt.y.toFixed(1));
+  hd.setAttribute('visibility', 'visible');
+  const m = T(), bs: string[] = [];
+  if (pt.turn.isCompactPoint) bs.push(`<span class="tbd am">${E(m.tipCompactBadge)}</span>`);
+  if (pt.turn.familySwitch) bs.push(`<span class="tbd vi">${E(m.tipFamilySwitchBadge)}</span>`);
+  else if (pt.turn.modelSwitch) bs.push(`<span class="tbd vi">${E(m.tipSwitchBadge)}</span>`);
+  tip.innerHTML = `<div class="th mo">${E(F(m.tipTurn, { t: pt.turn.turnIndex }))} · ${fmtK(pt.turn.totalContext)}</div>${pt.turn.modelLabel ? `<div class="tm">${E(pt.turn.modelLabel)}</div>` : ''}${bs.length ? `<div class="tbg">${bs.join('')}</div>` : ''}`;
+  tip.classList.add('on');
+  const sw = st.clientWidth || 320, px = (pt.x / 320) * sw, tw = tip.offsetWidth || 120;
+  const left = Math.max(0, Math.min(sw - tw, px - tw / 2));
+  tip.style.left = `${left.toFixed(1)}px`;
+  tip.style.setProperty('--cx', `${Math.max(8, Math.min(tw - 8, px - left)).toFixed(1)}px`);
+}
+
+function hideHover(): void {
+  hoverIdx = null;
+  $('cch')?.setAttribute('visibility', 'hidden');
+  $('chd')?.setAttribute('visibility', 'hidden');
+  $('ctp')?.classList.remove('on');
+}
+
+function mountShell(): void {
+  const root = $('app');
+  if (!root || mounted) return;
+  mounted = true;
+  root.innerHTML = `<div class="sh"><header class="hd" id="s0"></header><div id="s1"></div><div id="s2"></div><div class="mg"><section class="pn"><div id="s3"></div><div id="s4"></div><div id="s5"></div><div id="s6"></div><div id="s7"></div><div class="cb"><div class="cp" id="s8"></div><div class="cst" id="cst"><div class="ctp" id="ctp"></div><svg class="csv" id="csv" viewBox="0 0 320 76" preserveAspectRatio="none"></svg></div><div class="cm" id="cm"></div></div><div id="s9"></div></section><div class="sc"><div id="s10"></div><div id="s11"></div><section class="pn" id="s12"></section></div></div></div>`;
+
+  root.addEventListener('click', (ev) => {
+    const el = (ev.target as HTMLElement | null)?.closest<HTMLElement>('[data-a]');
+    if (!el) {
+      if (swOpen && !(ev.target as HTMLElement | null)?.closest('.tb')) { swOpen = false; patchTop(); }
+      return;
+    }
+    const a = el.dataset.a;
+    if (a === 'pin' && pinnedCid) { pinnedCid = null; void refresh(false); }
+    else if (a === 'sync') { autoSync = !autoSync; patchHead(); }
+    else if (a === 'ref') void refresh(true);
+    else if (a === 'sw') { swOpen = !swOpen; patchTop(); }
+    else if (a === 'sel' && el.dataset.c) { pinnedCid = el.dataset.c; swOpen = false; void refresh(false); }
+    else if (a === 'rng' && el.dataset.g && el.dataset.g !== chartRange) { chartRange = el.dataset.g as ChartRange; void refresh(false); }
+    else if (a === 'xr') { xrUser = true; xrayOpen = !xrayOpen; patchXR(); }
+    else if (a === 'qm') { qmUser = true; qmOpen = !qmOpen; patchQM(); }
+    else if (a === 'cp') void copyTextToClipboard('/compact').then((ok) => { if (ok) { el.textContent = T().compactSent; setTimeout(() => { el.textContent = T().compactBtn; }, 1800); } });
+    else if (a === 'dg' && data) void copyTextToClipboard(buildMarkdownDigest(data, locale)).then((ok) => { if (ok) { const l = el.querySelector('.lf'); if (l) l.textContent = T().digestCopied; setTimeout(() => { if (l) l.textContent = T().digestBtn; }, 1800); } });
+    else if (a === 'log') void openLog();
+    else if (a === 'pth' && data?.active?.transcriptPath) void copyTextToClipboard(data.active.transcriptPath).then((ok) => { if (ok) { el.textContent = T().copiedPath; setTimeout(() => { el.textContent = T().copyPathBtn; }, 1600); } });
+    else if (a === 'clg') { logOpen = false; patchLog(); }
+  });
+
+  const st = $('cst');
+  if (st) {
+    st.addEventListener('pointermove', (ev) => {
+      if (!pts.length) return;
+      const r = st.getBoundingClientRect();
+      if (r.width <= 0) return;
+      const rx = ((ev.clientX - r.left) / r.width) * 320;
+      let bi = 0, bd = 1e9;
+      for (let i = 0; i < pts.length; i++) { const d = Math.abs(pts[i].x - rx); if (d < bd) { bd = d; bi = i; } }
+      showHover(bi);
+    });
+    st.addEventListener('pointerleave', hideHover);
+  }
+}
+
+async function openLog(): Promise<void> {
+  const uri = data?.active?.transcriptUri;
+  if (uri && canMsg) {
+    try {
+      const r = await app.request<{ isError?: boolean }>('com.google.antigravity/toggle-aux-pane', { tabType: 'fileView', uri });
+      if (!r?.isError) return;
+    } catch { /* fallback */ }
+  }
+  logOpen = !logOpen;
+  patchHead();
+  patchLog();
+}
+
+function patch(id: string, sig: string, html: string): void {
+  if (sigs[id] === sig) return;
+  const el = $(id);
+  if (!el) return;
+  sigs[id] = sig;
+  el.innerHTML = html;
+}
+
+function patchHead(): void {
+  const m = T();
+  const sTip = `${autoSync ? m.syncLiveTip : m.syncPausedTip}${lastSync ? ` (${m.lastSyncPrefix} ${lastSync})` : ''}`;
+  const sig = `${pinnedCid ? 1 : 0}|${autoSync ? 1 : 0}|${logOpen ? 1 : 0}|${locale}|${lastSync}`;
+  patch('s0', sig, `<button class="mp${pinnedCid ? '' : ' on'}" data-a="pin" title="${E(pinnedCid ? m.modePinnedTip : m.modeAutoTip)}"><span class="pd${pinnedCid ? '' : ' on'}"></span>${L(pinnedCid ? m.modePinned : m.modeAuto, pinnedCid ? m.modePinnedShort : m.modeAuto)}</button><div class="ha"><button class="ab" data-a="dg" title="${E(m.digestTip)}">📋<span class="lf">${E(m.digestBtn)}</span></button><button class="lb${logOpen ? ' on' : ''}" data-a="log" title="${E(m.openLogTip)}">≡<span class="lf">${E(m.openLogBtn)}</span></button><button class="ab${autoSync ? ' on' : ''}" data-a="sync" title="${E(sTip)}"><span class="sd${autoSync ? ' on' : ''}"></span><span class="lf">${E(autoSync ? m.syncLive : m.syncPaused)}</span></button><button class="ab" data-a="ref" title="${E(m.refreshNowTip)}">↻</button></div>`);
+}
+
+function patchToast(): void {
+  const ro = data?.runningOther, m = T();
+  patch('s1', ro ? `${ro.conversationId}|${ro.title}|${locale}` : '', ro ? `<div class="rt"><span class="cs running"></span><span class="el">${E(F(m.runningOtherToast, { title: ro.title || ro.fallbackId }))}</span><button class="bt" data-a="sel" data-c="${E(ro.conversationId)}">${E(m.switchAction)}</button></div>` : '');
+}
+
+function patchLog(): void {
+  const a = data?.active, m = T();
+  if (!logOpen || !a) { patch('s2', '', ''); return; }
+  const rows = (a.recentTurns || []).map((r) => `<tr><td class="mo">T${r.turnIndex}</td><td class="mo">${fmtK(r.input)}</td><td class="mo">${fmtK(r.cache)}</td><td class="mo">${fmtK(r.output)}</td><td class="mo b">${fmtK(r.totalContext)}</td></tr>`).join('');
+  patch('s2', `${a.conversationId}|${a.stepCount}|${locale}`, `<section class="pn ld"><div class="lh"><span class="lt">${E(m.logDrawerTitle)}</span><div class="la">${a.transcriptPath ? `<button class="lmb" data-a="pth">${E(m.copyPathBtn)}</button>` : ''}<button class="lmb" data-a="clg">${E(m.closeBtn)}</button></div></div>${a.transcriptPath ? `<div class="lp mo" title="${E(a.transcriptPath)}">${E(a.transcriptPath)}</div>` : ''}<table class="ltb"><thead><tr><th>${E(m.colTurn)}</th><th>${E(m.colInput)}</th><th>${E(m.colCache)}</th><th>${E(m.colOutput)}</th><th>${E(m.colTotal)}</th></tr></thead><tbody>${rows}</tbody></table></section>`);
+}
+
+function patchTop(): void {
+  const a = data?.active;
+  if (!a) return;
+  const m = T(), cs = data?.conversations || [];
+  const title = a.title || F(m.sessionFallback, { id: a.fallbackId });
+  const qS = a.quota ? `${a.quota.remainingPct}:${a.quota.resetTime}:${a.quota.resetPending ? 1 : 0}` : '';
+  const sig = `${a.conversationId}|${title}|${dotCls(a.runState, a.isOpen)}|${a.model}|${a.orchestrator.phase}|${qS}|${swOpen ? 1 : 0}|${cs.length}|${locale}`;
+  const menu = swOpen ? `<div class="sm">${cs.map((c) => { const p = c.compactThreshold > 0 ? Math.round((c.currentContextTokens / c.compactThreshold) * 100) : 0; return `<button class="si${c.conversationId === a.conversationId ? ' on' : ''}" data-a="sel" data-c="${E(c.conversationId)}"><span class="cs ${dotCls(c.runState, c.isOpen)}"></span><span class="swt">${E(c.title || F(m.sessionFallback, { id: c.fallbackId }))}</span><span class="swp mo ${toneClass(p)}">${p}%</span></button>`; }).join('')}</div>` : '';
+  patch('s3', sig, `<div class="tb"><button class="tbt" data-a="sw" title="${E(m.switchSessionTip)}"><span class="cs ${dotCls(a.runState, a.isOpen)}"></span><span class="ct">${E(title)}</span><span class="chv">${swOpen ? '▴' : '▾'}</span></button>${menu}<div class="ms">${renderModelStrip(a)}</div></div>`);
+}
+
+function patchGauge(): void {
+  const a = data?.active;
+  if (!a) return;
+  const m = T();
+  const pct = a.compactThreshold > 0 ? (a.currentContextTokens / a.compactThreshold) * 100 : 0;
+  const wp = a.windowTokens > 0 ? (a.currentContextTokens / a.windowTokens) * 100 : 0;
+  const df = a.compactThreshold - a.currentContextTokens;
+  const lw = df >= 0 ? F(m.beforeCompact, { n: fmtK(df) }) : F(m.overCompact, { n: fmtK(-df) });
+  const ls = df >= 0 ? F(m.beforeCompactShort, { n: fmtK(df) }) : F(m.overCompactShort, { n: fmtK(-df) });
+  const ww = F(m.windowShare, { win: fmtK(a.windowTokens), pct: wp.toFixed(1) });
+  const ws = F(m.windowShareShort, { win: fmtK(a.windowTokens), pct: wp.toFixed(0) });
+  const b = a.breakdown, base = Math.max(a.compactThreshold, a.currentContextTokens, 1);
+  const segs = [[b.systemPrompt, '#6366f1', m.catSystem], [b.toolDefs, '#8b5cf6', m.catTools], [b.messages, '#3b82f6', m.catMessages], [b.toolIo, '#10b981', m.catToolIo]] as const;
+  const eta = a.xray?.compactionEta;
+  let ec = '';
+  if (eta) {
+    const rc = `rk-${eta.riskLevel}`;
+    if (eta.etaTurns === 0) ec = `<span class="ec ${rc}">${L(m.etaImminent, m.etaImminentShort)}</span>`;
+    else if (eta.etaTurns !== null) {
+      const ns = eta.etaCapped ? '99+' : String(eta.etaTurns);
+      ec = `<span class="ec mo ${rc}">${L(F(m.etaTurns, { n: ns, delta: fmtK(eta.avgDeltaPerTurn) }), F(m.etaTurnsShort, { n: ns }))}</span>`;
+    }
+  }
+  const gs = `${a.currentContextTokens}|${a.compactThreshold}|${a.windowTokens}|${b.systemPrompt}|${b.toolDefs}|${b.messages}|${b.toolIo}|${eta?.etaTurns}|${eta?.riskLevel}|${locale}`;
+  patch('s4', gs, `<div class="gh"><div class="gn"><span class="gu mo">${fmtK(a.currentContextTokens)}</span><span class="gc mo">/ ${fmtK(a.compactThreshold)} <span class="cl0">${E(m.compactLimit)}</span></span></div><span class="gp mo ${toneClass(pct)}">${fmtPct(pct)}</span></div><div class="tw"><div class="tk">${segs.map(([v, c]) => `<div class="sg" style="width:${((v / base) * 100).toFixed(2)}%;background:${c}"></div>`).join('')}</div><div class="st"><span class="mo">${L(lw, ls)}</span><span class="mo">${L(ww, ws)}</span></div></div>${ec ? `<div class="er">${ec}</div>` : ''}`);
+  patch('s5', pct >= 85 ? `1|${locale}` : '0', pct >= 85 ? `<div class="wb"><span class="wt">${E(m.highUsageTip)}</span><button class="wbt" data-a="cp">${E(m.compactBtn)}</button></div>` : '');
+  const tc = Math.max(a.currentContextTokens, 1);
+  patch('s6', gs, `<div class="tg">${segs.map(([v, c, lb]) => `<div class="tl" style="--ac:${c}"><div class="tll"><span class="sq"></span>${E(lb)}</div><div class="tv mo"><span>${fmtK(v)}</span><span class="tp">${Math.round((v / tc) * 100)}%</span></div></div>`).join('')}</div>`);
+  const spTip = a.outputTokPerSec != null ? F(m.metricSpeedTip, { n: a.speedSampleCount || 0 }) : m.metricSpeedEmptyTip;
+  patch('s7', `${a.turnCount}|${a.stepCount}|${a.outputTokPerSec}|${a.cacheHitRate}|${a.checkpointCount}|${a.peakContextTokens}|${locale}`, `<div class="m4"><div class="m1"><span class="mk">${E(m.metricTurns)}</span><span class="mv mo">${E(F(m.metricTurnsVal, { n: a.turnCount }))}</span><span class="ms2 mo">${E(F(m.metricStepsSub, { n: a.stepCount }))}</span></div><div class="m1" title="${E(spTip)}"><span class="mk">${L(m.metricSpeed, m.metricSpeedShort)}</span><span class="mv mo">${a.outputTokPerSec != null ? `~${a.outputTokPerSec}` : '—'}</span><span class="ms2 mo">${E(m.metricSpeedSub)}</span></div><div class="m1"><span class="mk">${L(m.metricCache, m.metricCacheShort)}</span><span class="mv mo">${a.cacheHitRate}%</span><span class="ms2">${E(m.metricCacheSub)}</span></div><div class="m1"><span class="mk">${L(m.metricCompactions, m.metricCompactionsShort)}</span><span class="mv mo">${E(F(m.metricCompactionsVal, { n: a.checkpointCount }))}</span><span class="ms2 mo">${E(F(m.metricPeakSub, { n: fmtK(a.peakContextTokens) }))}</span></div></div>`);
+}
+
+function patchChart(): void {
+  const a = data?.active;
+  if (!a) return;
+  const m = T();
+  const rgs: Array<[ChartRange, string]> = [['auto', m.rangeAuto], ['cycle', m.rangeCycle], ['50', m.range50], ['all', m.rangeAll]];
+  patch('s8', `${chartRange}|${locale}`, `<div class="clg"><span class="lgi"><span class="lgd am"></span>${E(m.legendCompact)}</span><span class="lgi"><span class="lg2 vi"></span>${E(m.legendSwitch)}</span><span class="lgi"><span class="lg2 am"></span>${E(m.legendLimit)}</span></div><div class="rg">${rgs.map(([k, l]) => `<button class="rb${chartRange === k ? ' on' : ''}" data-a="rng" data-g="${k}">${E(l)}</button>`).join('')}</div>`);
+  updateSvg(a);
+}
+
+const patchXR = () => { const a = data?.active; if (a) patch('s9', `${a.conversationId}|${a.stepCount}|${xrayOpen ? 1 : 0}|${locale}`, renderXRay(a)); };
+const patchQM = () => { const q = data?.quotaMatrix; patch('s10', `${q?.pools.map((p) => `${p.poolId}:${p.remainingPct}:${p.resetPending ? 1 : 0}:${p.burn?.deltaPct ?? ''}`).join(',') || ''}|${qmOpen ? 1 : 0}|${locale}`, renderQM(q)); };
+const patchSubs = () => { const a = data?.active; patch('s11', `${a?.subagents?.map((s) => `${s.conversationId}:${s.turnCount}:${s.runState}`).join(',') || ''}|${locale}`, a ? renderSubs(a) : ''); };
+
+function patchList(): void {
+  const cs = data?.conversations || [], aid = data?.active?.conversationId || '', m = T();
+  const sig = `${aid}|${cs.map((c) => `${c.conversationId}:${c.currentContextTokens}:${c.runState}:${c.isOpen ? 1 : 0}`).join(',')}|${locale}`;
+  const rows = cs.map((c) => {
+    const p = c.compactThreshold > 0 ? Math.round((c.currentContextTokens / c.compactThreshold) * 100) : 0;
+    const tn = toneClass(p);
+    return `<button class="cr${c.conversationId === aid ? ' on' : ''}" data-a="sel" data-c="${E(c.conversationId)}"><div class="crt"><span class="cs ${dotCls(c.runState, c.isOpen)}"></span><span class="cn">${E(c.title || F(m.sessionFallback, { id: c.fallbackId }))}</span><span class="cp2 mo ${tn}">${p}%</span></div><div class="csb"><span class="sbl">${E(shortModel(c.modelLabel || c.model))}</span><span class="sbr mo">${fmtK(c.currentContextTokens)} · ${E(F(m.turnsCountShort, { n: c.turnCount }))}</span></div><div class="mt"><div class="mf ${tn}" style="width:${Math.min(100, p)}%"></div></div></button>`;
+  }).join('');
+  patch('s12', sig, `<div class="lh2">${E(m.recentSessions)}</div><div class="cl">${rows}</div>`);
+}
+
+function patchAll(): void {
+  const root = $('app');
+  if (!root) return;
+  if (!data) { root.innerHTML = `<div class="emp">${E(T().connecting)}</div>`; mounted = false; return; }
+  if (!data.active) { root.innerHTML = `<div class="emp">${E(T().noTranscripts)}</div>`; mounted = false; return; }
+  mountShell();
+  patchHead();
+  patchToast();
+  patchLog();
+  patchTop();
+  patchGauge();
+  patchChart();
+  patchXR();
+  patchQM();
+  patchSubs();
+  patchList();
+}
+
+setInterval(() => {
+  if (document.hidden) return;
+  const now = Date.now();
+  for (const el of document.querySelectorAll<HTMLElement>('[data-r]')) {
+    const ep = Number(el.dataset.r);
+    if (!Number.isFinite(ep) || ep <= 0) continue;
+    const txt = fmtCountdownSec(Math.max(0, Math.floor((ep - now) / 1000)));
+    if (el.textContent !== txt) el.textContent = txt;
+  }
+}, 1000);
+
+async function refresh(force = false): Promise<void> {
+  if (inFlight) return;
+  inFlight = true;
+  try {
+    const args: Record<string, string | boolean> = { chart_range: chartRange };
+    if (pinnedCid) args.conversation_id = pinnedCid;
+    if (force) args.force_refresh = true;
+    else if (data?.revision) args.known_revision = data.revision;
+    const p = parsePayload(await app.callServerTool({ name: 'get_context_stats', arguments: args }));
+    if (p) {
+      lastSync = nowStr();
+      if (p.notModified) patchHead();
+      else { data = p; patchAll(); }
+    }
+  } catch { /* keep last view */ } finally { inFlight = false; }
+}
+
+app.ontoolresult = (r) => { const p = parsePayload(r); if (p && !p.notModified) { data = p; lastSync = nowStr(); patchAll(); } };
+app.onhostcontextchanged = applyCtx;
+window.addEventListener('resize', () => {
+  if (!qmUser) { const q = window.innerWidth >= 680; if (q !== qmOpen) { qmOpen = q; patchQM(); } }
+  if (!xrUser) { const x = window.innerWidth >= 900; if (x !== xrayOpen) { xrayOpen = x; patchXR(); } }
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && autoSync) void refresh(false); });
+setInterval(() => { if (autoSync && !document.hidden) void refresh(false); }, 2000);
+
+(async () => {
+  document.title = T().docTitle;
+  patchAll();
+  try {
+    const init = await app.connect();
+    canMsg = Boolean(init?.hostCapabilities?.message || init?.hostCapabilities?.experimental);
+    applyCtx(init?.hostContext);
+  } catch { /* standalone preview */ }
+  void refresh(false);
+})();

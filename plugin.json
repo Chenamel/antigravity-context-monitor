@@ -1,8 +1,8 @@
 {
   "name": "context-monitor",
   "displayName": "Context Monitor",
-  "version": "2.3.0",
-  "description": "Real-time context window, Orchestrator dual-model phase, and quota telemetry monitor for Antigravity.",
+  "version": "3.0.0",
+  "description": "High-performance Antigravity telemetry panel: context window, Orchestrator dual-model phases, Context X-Ray & Compaction ETA, All-Model Quota Matrix, and Subagent Lineage.",
   "logo": "assets/logo.svg",
   "author": {
     "name": "Chenamel",
@@ -11,7 +11,7 @@
   "repository": "https://github.com/Chenamel/antigravity-context-monitor",
   "suggestedPrompts": [
     "Open the Context Monitor panel for this conversation",
-    "Check my current context window usage and cache hit rate",
-    "Inspect recent conversations and see which ones are close to auto-compaction"
+    "Check my current context window usage, compaction ETA, and Context X-Ray",
+    "Show the All-Model Quota Matrix and any subagent token rollups"
   ]
 }

@@ -18,8 +18,25 @@ INCLUDE_FILES = [
     "scripts/install.sh",
     "README.md",
     "README.zh-CN.md",
+    "CHANGELOG.md",
     "LICENSE",
 ]
+
+
+def iter_release_files() -> list[tuple[Path, str]]:
+    items: list[tuple[Path, str]] = []
+    for rel in INCLUDE_FILES:
+        src = REPO_ROOT / rel
+        if not src.exists():
+            raise FileNotFoundError(f"Missing release file: {src}")
+        items.append((src, rel))
+
+    pkg_dir = REPO_ROOT / "context_monitor"
+    if not pkg_dir.is_dir():
+        raise FileNotFoundError(f"Missing backend package directory: {pkg_dir}")
+    for py_file in sorted(pkg_dir.glob("*.py")):
+        items.append((py_file, f"context_monitor/{py_file.name}"))
+    return items
 
 
 def main() -> None:
@@ -30,14 +47,12 @@ def main() -> None:
     dist_dir.mkdir(parents=True, exist_ok=True)
     zip_path = dist_dir / f"{pkg_name}.zip"
 
+    entries = iter_release_files()
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
-        for rel in INCLUDE_FILES:
-            src = REPO_ROOT / rel
-            if not src.exists():
-                raise FileNotFoundError(f"Missing release file: {src}")
+        for src, rel in entries:
             zf.write(src, arcname=f"{pkg_name}/{rel}")
 
-    print(f"Packaged: {zip_path} ({zip_path.stat().st_size:,} bytes)")
+    print(f"Packaged: {zip_path} ({zip_path.stat().st_size:,} bytes, {len(entries)} files)")
 
 
 if __name__ == "__main__":

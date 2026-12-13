@@ -1,14 +1,11 @@
 {
   "name": "antigravity-context-monitor-ui",
-  "version": "2.3.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node build.mjs"
-  },
-  "dependencies": {
-    "@modelcontextprotocol/ext-apps": "latest",
-    "zod": "latest"
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.mjs"
   },
   "devDependencies": {
     "esbuild": "latest"
